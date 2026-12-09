@@ -1,0 +1,99 @@
+# PicoCalc Aquarium: plan
+
+Author: Thomas Dzubin. Involvement: hands-on. Nothing below is built yet; this
+is the proposal for review.
+
+## Decided
+
+- Side-view tank, three screens wide (960 x 320 world), view 320 x 320, panned
+  with Left and Right only.
+- Drawing is dirty-rectangle compose: only patches around things that moved are
+  built off-screen and sent to the LCD.
+- Settings panel opens on a key over the tank, changes apply live, settings are
+  saved to the SD card.
+- Per-type count and per-type detail level.
+- Three art styles are built and chosen at run time from the settings panel, so
+  they can be compared on the real screen: procedural shapes, pixel-art sprites,
+  and a mix (sprite animals, procedural plants and bubbles).
+- Starting cast: tetras, angelfish, goldfish, catfish, snails, shrimp, grass,
+  fern, tall stem plant, moss, rocks, driftwood, castle, bubbler with bubbles.
+
+## Proposed design (for your approval)
+
+### Drawing
+
+- The world is split into 32 x 32 tiles (10 x 10 visible). Every moving thing
+  marks the tiles under its old and new bounding boxes dirty. A dirty tile is
+  composed back to front into one 2 KB RGB565 buffer, then blitted. Dirty tiles
+  that are side by side in a row are sent as one run to save LCD command
+  overhead.
+- Layers, back to front: water gradient with a slow light shimmer, back decor,
+  back plants, rocks and driftwood, castle, animals, bubbles, front plants,
+  water surface line.
+- The background is never stored; it is computed per tile (the gradient is per
+  row, sand and gravel from a cheap hash). This keeps RAM small enough for the
+  RP2040.
+- Panning marks every tile dirty once. Holding a key scrolls a few pixels a
+  frame.
+- All maths is integer (RP2040 has no FPU). Positions are fixed point.
+- Frame rate is shown in the settings panel and optionally in a corner.
+
+### Water current
+
+- One global field `current(x, y, t)` made from two slow sines. Plants bend by
+  the field at their height, bubbles drift sideways by it, loose things (a
+  drifting leaf bit, fish waste) could follow later. A strong gust now and then
+  adds life.
+- A plant sways every frame, so its tiles are always dirty. Plant detail
+  therefore also controls how often it re-poses (every frame, every 2nd, every
+  4th), which is the main cost knob for plants.
+
+### Settings and detail
+
+- One row per type: count (0 up to a per-type maximum) and detail (1 to 3).
+  Up/Down picks the row, Left/Right changes the count, a second key (Enter or
+  Tab) switches the row between count and detail.
+- Extra rows: art style, current strength, frame-rate readout on or off.
+- Detail means different things per type: fish (silhouette, then fins and
+  eye, then stripes and shading), plants (few segments, more segments, leaves
+  and shading), bubbles (dot, ring, ring with highlight), and update rate as
+  above.
+
+### Files
+
+- `aquarium.c`: main loop, world update, settings panel.
+- `aquarium_const.h`: every constant and table (species, palettes, sprite
+  bitmaps, panel rows).
+- Likely extra pairs as it grows: `render.c/.h` (tile compose and primitives),
+  `art_proc.c`, `art_sprite.c` (one per art style), `settings.c`. All plain C,
+  all constants in headers.
+- `platform.h` grows a small set of seams: blit a rectangle, read keys, read
+  the microsecond clock, load and save a settings file.
+
+## Stages
+
+Status: all seven stages are built and flashed (V0.01A). Measured on the RP2040
+with every count and detail at maximum: 12 frames a second idle with shapes, 15
+with sprites (the default), about 8 while panning; with the defaults it is
+considerably faster. Layout is a fixed table and plants sit in a back layer and a
+front layer. Hand-drawn sprite art and a mixed style are not built (the sprites
+are baked from the shapes); redraw tiles of 16 x 16 instead of 32 x 32 were
+considered for speed and left out. Note: the first test PicoCalc could not show its
+top 50 screen rows, so the panels sit below them; the battery indicator is the only
+thing drawn at the top (its place is `BATT_X`, `BATT_Y` in `aquarium_const.h`; set `BATT_Y`
+to 294 for the bottom right if the top rows cannot be seen).
+
+1. Engine: platform seam, tile compose, water and sand background, panning,
+   frame-rate readout, one bubbler as a first moving thing.
+2. Settings panel with per-type count and detail, live, saved to SD.
+3. Fish, procedural style: tetra school, angelfish, goldfish; swimming that
+   goes off the view and back.
+4. Plants and decor with the current.
+5. Bottom dwellers: catfish, snails, shrimp.
+6. Sprite style and mixed style, switchable in the panel. (Built as the Art
+   style row: Shapes or Sprites for the animals, sprites baked from the shapes;
+   hand-drawn art and a mixed style are left for later.)
+7. Tuning on the hardware, README, CHANGELOG.
+
+Each stage ends with a description of the change; nothing is built or flashed
+until you say so.
