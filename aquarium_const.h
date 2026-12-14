@@ -14,8 +14,8 @@
 #include "platform.h"     /* the PK_ key codes the panel pages use */
 
 /* Shown on the splash panel; the firmware build reads it from this line, so
- * keep it in the form  #define VERSION "V0.03A"  on one line. */
-#define VERSION "V0.03A"
+ * keep it in the form  #define VERSION "V0.04A"  on one line. */
+#define VERSION "V0.04A"
 
 /* ------------------------------------------------------------------ */
 /*  Pixel format: RGB565, as the LCD wants it                           */
@@ -48,6 +48,14 @@
 #define VIEW_START_X  800       /* the view starts over the reef ...     */
 #define VIEW_START_Y  (SAND_BASE_Y + 14 - VIEW_H) /* ... looking at the reef */
 #define PAN_PX_PER_TICK 8       /* pan speed while a key is held         */
+
+/* zoom: screen pixels per world pixel, ZOOM_IN_TAB / ZOOM_OUT_TAB, for
+ * 50%, 100%, 200% and 400%; the world is composed in a scratch buffer */
+#define ZOOM_LEVELS     4
+#define ZOOM_IN_TAB     { 1, 1, 2, 4 }
+#define ZOOM_OUT_TAB    { 2, 1, 1, 1 }
+#define ZOOM_DEFAULT    1
+#define ZOOM_SCRATCH_PIXELS (RUN_BUF_PIXELS / 2)
 
 /* following a fish: the view moves when the fish leaves the middle box */
 #define FOLLOW_BOX_X   60       /* half width of the box                 */
@@ -375,6 +383,10 @@ static const int16_t WHALE_GAP_MS[WHALE_NOTES] = { 0, 900, 1700, 2700 };
 #define NOTICE_UNFOLLOW "FREE LOOK"
 #define NOTICE_NOBODY "NOTHING TO FOLLOW"
 #define NOTICE_THEME  "THEME: %s"
+#define NOTICE_ZOOM   "ZOOM %d%%"
+#define NOTICE_ZOOM_MAX "ZOOM %d%%: AS CLOSE AS IT GOES"
+#define NOTICE_ZOOM_MIN "ZOOM %d%%: AS FAR AS IT GOES"
+#define NOTICE_ZOOM_RESET "ZOOM 100% FOR EDITING"
 #define NOTICE_WEATHER "WEATHER: %s"
 #define NOTICE_THEMES_SAVED "THEMES SAVED: OCEANTHM.TXT"
 #define NOTICE_LOADED "LOADED FROM THE SD CARD"
@@ -431,6 +443,7 @@ static const TextLine SPLASH_LINES[SPLASH_LINE_COUNT] = {
     { "ARROWS: LOOK AROUND",            COL_WHITE  },
     { "F: FEED     SPACE: TAP",         COL_WHITE  },
     { "C: FOLLOW A FISH  X: STOP",      COL_WHITE  },
+    { "+ / -  OR Z / SHIFT-Z: ZOOM",    COL_WHITE  },
     { "N: TIME OF DAY  W: WEATHER",     COL_WHITE  },
     { "T: THEME  K: SAVE THEMES TO SD", COL_WHITE  },
     { "E: EDIT THE SEA FLOOR",          COL_WHITE  },
@@ -442,8 +455,7 @@ static const TextLine SPLASH_LINES[SPLASH_LINE_COUNT] = {
     { "L: LOAD SETTINGS, LAYOUT,",      COL_CYAN   },
     { "   ART, THEMES AND LIFE FROM SD", COL_CYAN  },
     { "",                               COL_WHITE  },
-    { "ANY OTHER KEY TO START",         COL_YELLOW },
-    { "",                               COL_WHITE  }
+    { "ANY OTHER KEY TO START",         COL_YELLOW }
 };
 
 /* ------------------------------------------------------------------ */

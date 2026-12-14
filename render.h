@@ -13,9 +13,11 @@
  * as it is and the screen is only a window on it. The world wraps round
  * sideways, so a canvas near the seam can reach past WORLD_W (its x runs on
  * from ox, it is not wrapped); whatever is drawn near x 0 must then be drawn
- * WORLD_W further on as well (tank.c does that). Boxes, text and panels on
- * the screen itself are drawn on rd_screen_canvas(), the same pixels placed
- * at the screen's own coordinates.
+ * WORLD_W further on as well (tank.c does that). The world is drawn by the
+ * function given to rd_set_world(), at the zoom (a canvas may then be in a
+ * scratch buffer, scaled onto the screen after). Boxes, text and panels on
+ * the screen itself are drawn by the function given to rd_present(), on a
+ * canvas at the screen's own coordinates.
  *
  * Every drawing call clips to the canvas, so a caller never needs to know
  * which run it is drawing into.
@@ -39,6 +41,18 @@ typedef void (*ComposeFn)(Canvas *c);
 void rd_init(void);
 void rd_set_origin(int ox, int oy);     /* the world point at the screen's top
                                          * left; a change redraws it all   */
+void rd_set_world(ComposeFn world);     /* draws the world into a canvas in
+                                         * world coordinates               */
+
+/* Zoom: ZOOM_LEVELS levels (50%, 100%, 200%, 400%); the world is drawn
+ * larger or smaller, what compose() draws over it is not. The view then
+ * shows rd_view_w() x rd_view_h() world pixels. */
+void rd_set_zoom(int level);
+int  rd_zoom(void);
+int  rd_zoom_pct(void);
+int  rd_view_w(void);
+int  rd_view_h(void);
+int  rd_to_world(int screen_px);        /* a screen distance in world pixels */
 void rd_origin(int *ox, int *oy);
 void rd_set_tile(int size);             /* TILE_SMALL or TILE_LARGE        */
 int  rd_tile(void);
@@ -47,15 +61,14 @@ int  rd_async(void);
 void rd_dirty_world(int x, int y, int w, int h);  /* world pixels          */
 void rd_dirty_rect(int x, int y, int w, int h);   /* screen pixels, clipped */
 void rd_dirty_all(void);
+/* Each dirty run of tiles: the world (rd_set_world) is drawn into it, then
+ * compose() draws over it in screen coordinates (boxes, text, panels). */
 int  rd_present(ComposeFn compose);               /* returns tiles sent     */
 
-/* the canvas c, placed at screen coordinates (for boxes and text) */
-Canvas rd_screen_canvas(const Canvas *c);
-
-/* Compose the whole screen a row of tiles at a time, the bottom row first,
- * and hand each full-width canvas to emit(). Nothing is sent to the LCD and
- * the dirty tiles are left as they were. Returns 0 if emit() returns 0. The
- * canvas handed over is at screen coordinates. */
+/* Compose the whole screen a row of small tiles at a time, the bottom row
+ * first, and hand each full-width canvas to emit(). Nothing is sent to the
+ * LCD and the dirty tiles are left as they were. Returns 0 if emit()
+ * returns 0. The canvas handed over is at screen coordinates. */
 int  rd_capture(ComposeFn compose, int (*emit)(const Canvas *c));
 
 /* Primitives, all clipped to the canvas */

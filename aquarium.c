@@ -134,6 +134,7 @@ int main(void)
     layout_defaults();
     sound_init();                       /* starts the sound stream         */
     tank_init(plat_now_us());
+    rd_set_world(tank_compose);
     rd_init();
 
     uint32_t last_us = plat_now_us();
@@ -405,8 +406,31 @@ static void handle_key(int code, int down)
     case 'e':
     case 'E':
         let_go();
+        if (rd_zoom() != ZOOM_DEFAULT) {    /* edit at the usual size      */
+            tank_set_zoom(ZOOM_DEFAULT);
+            show_notice(NOTICE_ZOOM_RESET, NOTICE_MS);
+        }
         edit_open();
         return;
+    case '+':
+    case '=':
+    case 'z':
+    case '-':
+    case '_':
+    case 'Z': {
+        int in = code == '+' || code == '=' || code == 'z';
+        int z = rd_zoom() + (in ? 1 : -1);
+
+        if (z < 0 || z >= ZOOM_LEVELS) {
+            snprintf(notice_text, sizeof notice_text, in ? NOTICE_ZOOM_MAX : NOTICE_ZOOM_MIN,
+                     rd_zoom_pct());
+        } else {
+            tank_set_zoom(z);
+            snprintf(notice_text, sizeof notice_text, NOTICE_ZOOM, rd_zoom_pct());
+        }
+        show_notice(notice_text, NOTICE_MS);
+        return;
+    }
     case 't':
     case 'T':
         settings_set_count(ROW_THEME, (settings_count(ROW_THEME) + 1) % theme_count());
@@ -538,10 +562,9 @@ static void draw_centred(Canvas *c, int x, int w, int y, const char *s,
 
 static void compose_all(Canvas *world)
 {
-    tank_compose(world);
 
-    Canvas ui = rd_screen_canvas(world);    /* the same pixels, screen place */
-    Canvas *c = &ui;
+    Canvas *c = world;                      /* screen coordinates; the sea
+                                             * is already drawn under it   */
 
     if (settings_count(ROW_STATUS)) {
         cv_rect(c, STATUS_X, STATUS_Y, STATUS_W, STATUS_H, COL_BLACK);

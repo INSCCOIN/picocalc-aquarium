@@ -7,7 +7,8 @@ A program for the ClockworkPi **PicoCalc** (Raspberry Pi Pico or Pico 2), also
 buildable for Windows and Linux. A 2D side-view **ocean**, six screens wide and
 three deep (1920 x 960 pixels), with a trench that falls into a dark zone. The world wraps round sideways, so there are no
 walls: swim the view right long enough and you are back where you began. The
-320 x 320 screen is a window on it that the arrow keys move.
+320 x 320 screen is a window on it that the arrow keys move, and it can
+**zoom** out to 50% (a 640 x 640 piece of the sea) or in to 200% and 400%.
 
 The sea has a surface with waves and ripples and a sky above it, light that
 fades with depth, a day that turns to dusk, night (stars, a moon that goes
@@ -48,6 +49,8 @@ compared on the real screen.
 ![A storm](screenshots/storm.png)
 ![Fish sheltering in caves at night](screenshots/caves.png)
 ![The five built-in themes](screenshots/themes.png)
+![Zoomed out to 50%](screenshots/zoom-out.png)
+![Zoomed in to 200%](screenshots/zoom-in.png)
 ![Edit mode](screenshots/edit.png)
 ![Life mode](screenshots/life.png)
 
@@ -71,6 +74,8 @@ The splash panel and the settings pages:
 | `Space` | sea | tap the glass: fish dart away, pufferfish puff up, crabs hide in their shells, eels pull back, blennies hop off and seahorses let go |
 | `C` | sea | follow the next fish or sea turtle (its name is shown); the view keeps it in a box in the middle |
 | `X` | sea | stop following |
+| `+` or `=` or `Z` | sea | zoom in: 50%, 100%, 200%, 400% (about the middle of the view) |
+| `-` or `Shift`-`Z` | sea | zoom out |
 | `N` | sea | on to the next time of day (dusk, night, dawn, day) |
 | `W` | sea | on to the next weather: clear, auto, rain, storm |
 | `T` | sea | on to the next theme |
@@ -121,6 +126,12 @@ card at start: press `L` on the splash panel.
 
 ## The ocean
 
+- **Zoom.** At 50% each screen pixel is the average of four of the world's,
+  so the whole reef fits on the screen; at 200% and 400% each world pixel is
+  drawn as a block. The panels and boxes stay their usual size. Following,
+  panning and feeding all work at any zoom; panning keeps the same speed on
+  the screen. Zoomed out, the screen has four times as much to draw, so it
+  runs slower.
 - **Light.** The water is lit from above. Each band of 20 rows is tinted by a
   table worked out once per change of light, darker and bluer with depth and
   darker still at night. Things that make their own light (glowing jellyfish,
@@ -181,6 +192,8 @@ move it, and the view follows it.
 - `S` saves the layout to `OCEAN.LAY` on the SD card.
 - `R` puts the starting layout back.
 - `E` or `ESC` leaves.
+
+Edit mode works at 100%: if the view is zoomed, `E` puts it back to 100%.
 
 The fish keep swimming while you edit.
 
@@ -293,7 +306,7 @@ the chosen one. On the PC builds there is no sound yet.
 aquarium.c                 main loop, keys, notices, status box
 aquarium_const.h           every constant: version, colours, geometry, timing, tables
 world.h, fixmath.h         wrap-round helpers, random numbers, integer maths
-render.c, render.h         the dirty-tile screen, world coordinates, the drawing calls
+render.c, render.h         the dirty-tile screen, world coordinates, zoom, the drawing calls
 tank.c, tank.h             the sea: sky, moon, surface, water, sand, the trench, current, bubbles, the view, following
 light.c, light.h           the day, the light with depth, clouds and lightning
 weather.c, weather.h       rain and storms

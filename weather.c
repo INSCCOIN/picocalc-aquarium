@@ -105,7 +105,7 @@ static int ease(int v, int want, int step)
 
 static void mark_sky(int view_x)
 {
-    rd_dirty_world(view_x, 0, VIEW_W, SURF_BAND_BOT + 1);
+    rd_dirty_world(view_x, 0, rd_view_w(), SURF_BAND_BOT + 1);
 }
 
 void weather_update(uint32_t tick, int view_x, int view_y)
@@ -126,7 +126,7 @@ void weather_update(uint32_t tick, int view_x, int view_y)
     for (int want = rain * DROPS_PER_TICK + (int)(rnd() & 255); want >= 256; want -= 256) {
         for (int i = 0; i < DROPS_MAX; i++)
             if (!drops[i].live) {
-                drops[i].x = (int16_t)wrap_x(view_x + rng_range(&rng_state, -16, VIEW_W + 16));
+                drops[i].x = (int16_t)wrap_x(view_x + rng_range(&rng_state, -16, rd_view_w() + 16));
                 drops[i].y = (int16_t)rng_range(&rng_state, 0, 6);
                 drops[i].live = 1;
                 break;
@@ -169,8 +169,8 @@ void weather_update(uint32_t tick, int view_x, int view_y)
 
     /* a storm stirs the sand in view */
     if (storm > 128 && tick % STORM_PUFF_TICKS == 0 &&
-        view_y + VIEW_H > SAND_MIN_Y) {
-        int x = view_x + rng_range(&rng_state, 0, VIEW_W - 1);
+        view_y + rd_view_h() > SAND_MIN_Y) {
+        int x = view_x + rng_range(&rng_state, 0, rd_view_w() - 1);
 
         sand_puff(x, tank_sand_top(x), 3 + (storm >> 7), 2);
     }

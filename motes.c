@@ -37,8 +37,8 @@ static void mark(const Mote *m)
 /* a new place inside the view and its margin; from_top: at its top edge */
 static void place(Mote *m, int vx, int vy, int from_top)
 {
-    int x = vx - MOTE_MARGIN + rng_range(&rng_state, 0, VIEW_W + 2 * MOTE_MARGIN);
-    int y0 = vy - MOTE_MARGIN, y1 = vy + VIEW_H + MOTE_MARGIN;
+    int x = vx - MOTE_MARGIN + rng_range(&rng_state, 0, rd_view_w() + 2 * MOTE_MARGIN);
+    int y0 = vy - MOTE_MARGIN, y1 = vy + rd_view_h() + MOTE_MARGIN;
 
     if (y0 < SURFACE_Y + 6)
         y0 = SURFACE_Y + 6;
@@ -115,8 +115,8 @@ void motes_update(int view_x, int view_y)
         xi = (int)(m->x >> 8);
         yi = (int)(m->y >> 8);
 
-        if (iabs(wrap_dx(view_x + VIEW_W / 2, xi)) > VIEW_W / 2 + MOTE_MARGIN ||
-            yi < view_y - MOTE_MARGIN || yi > view_y + VIEW_H + MOTE_MARGIN ||
+        if (iabs(wrap_dx(view_x + rd_view_w() / 2, xi)) > rd_view_w() / 2 + MOTE_MARGIN ||
+            yi < view_y - MOTE_MARGIN || yi > view_y + rd_view_h() + MOTE_MARGIN ||
             yi >= tank_sand_top(xi) - 1) {
             mark(m);
             place(m, view_x, view_y, yi > view_y);

@@ -27,6 +27,7 @@ int  tank_bubble_count(void);           /* bubbles in the water now          */
 /* the view: the world point at the screen's top left */
 void tank_view(int *x, int *y);
 void tank_set_view(int x, int y);       /* kept in the world                 */
+void tank_set_zoom(int level);          /* rd_set_zoom, about the view's middle */
 
 /* following a fish (or a turtle): the next one along, or none */
 int  tank_follow_next(void);            /* 0: there is nothing to follow     */

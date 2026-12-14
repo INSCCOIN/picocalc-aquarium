@@ -156,7 +156,7 @@ void tank_ripple(int wx)
 
 static void mark_surface(void)
 {
-    rd_dirty_world(view_x, SURF_BAND_TOP, VIEW_W, SURF_BAND_BOT - SURF_BAND_TOP + 1);
+    rd_dirty_world(view_x, SURF_BAND_TOP, rd_view_w(), SURF_BAND_BOT - SURF_BAND_TOP + 1);
 }
 
 static void update_surface(void)
@@ -179,7 +179,7 @@ static void update_surface(void)
 static void place_view(int x, int y)
 {
     view_x = wrap_x(x);
-    view_y = clamp(y, 0, WORLD_H - VIEW_H);
+    view_y = clamp(y, 0, WORLD_H - rd_view_h());
     rd_set_origin(view_x, view_y);
     motes_view_moved(view_x, view_y);
 }
@@ -193,6 +193,16 @@ void tank_view(int *x, int *y)
 void tank_set_view(int x, int y)
 {
     place_view(x, y);
+}
+
+/* a new zoom about the middle of the view */
+void tank_set_zoom(int level)
+{
+    int cx = view_x + rd_view_w() / 2, cy = view_y + rd_view_h() / 2;
+
+    rd_set_zoom(level);
+    place_view(cx - rd_view_w() / 2, cy - rd_view_h() / 2);
+    rd_dirty_all();
 }
 
 /* where the thing being followed is; 0 if it is gone */
@@ -250,18 +260,19 @@ static void follow_step(void)
         follow = -1;
         return;
     }
-    int dx = wrap_dx(view_x + VIEW_W / 2, fx);
-    int dy = fy - (view_y + VIEW_H / 2);
+    int dx = wrap_dx(view_x + rd_view_w() / 2, fx);
+    int dy = fy - (view_y + rd_view_h() / 2);
+    int bx = rd_to_world(FOLLOW_BOX_X), by = rd_to_world(FOLLOW_BOX_Y);
     int mx = 0, my = 0;
 
-    if (dx > FOLLOW_BOX_X)
-        mx = clamp(dx - FOLLOW_BOX_X, 0, FOLLOW_STEP);
-    else if (dx < -FOLLOW_BOX_X)
-        mx = clamp(dx + FOLLOW_BOX_X, -FOLLOW_STEP, 0);
-    if (dy > FOLLOW_BOX_Y)
-        my = clamp(dy - FOLLOW_BOX_Y, 0, FOLLOW_STEP);
-    else if (dy < -FOLLOW_BOX_Y)
-        my = clamp(dy + FOLLOW_BOX_Y, -FOLLOW_STEP, 0);
+    if (dx > bx)
+        mx = clamp(dx - bx, 0, FOLLOW_STEP);
+    else if (dx < -bx)
+        mx = clamp(dx + bx, -FOLLOW_STEP, 0);
+    if (dy > by)
+        my = clamp(dy - by, 0, FOLLOW_STEP);
+    else if (dy < -by)
+        my = clamp(dy + by, -FOLLOW_STEP, 0);
     if (mx || my)
         place_view(view_x + mx, view_y + my);
 }
@@ -413,7 +424,7 @@ int tank_bubble_count(void)
 /* ===================================================================== */
 void tank_feed(void)
 {
-    int x = view_x + VIEW_W / 2;
+    int x = view_x + rd_view_w() / 2;
     int y = view_y + 4;
 
     if (view_y <= SURFACE_Y + 4) {
@@ -428,7 +439,7 @@ void tank_feed(void)
 
 void tank_tap(void)
 {
-    int cx = view_x + VIEW_W / 2, cy = view_y + VIEW_H / 2;
+    int cx = view_x + rd_view_w() / 2, cy = view_y + rd_view_h() / 2;
 
     fish_startle(cx, cy, FISH_STARTLE_R);
     critters_startle(cx, cy, FISH_STARTLE_R);
@@ -465,8 +476,8 @@ static void spawn_bubble(void)
         b->live = 1;
         bubble_count++;
         mark_bubble(b);
-        if (iabs(wrap_dx(view_x + VIEW_W / 2, x)) < VIEW_W &&
-            iabs(vy - (view_y + VIEW_H / 2)) < VIEW_H)
+        if (iabs(wrap_dx(view_x + rd_view_w() / 2, x)) < rd_view_w() &&
+            iabs(vy - (view_y + rd_view_h() / 2)) < rd_view_h())
             sound_event(SOUND_BLOOP, r);        /* heard near the view   */
         return;
     }
@@ -489,7 +500,7 @@ static void move_bubble(Bubble *b)
         b->live = 0;                    /* popped at the surface         */
         bubble_count--;
         tank_ripple(bx);
-        if (view_y < SURF_BAND_BOT && iabs(wrap_dx(view_x + VIEW_W / 2, bx)) < VIEW_W)
+        if (view_y < SURF_BAND_BOT && iabs(wrap_dx(view_x + rd_view_w() / 2, bx)) < rd_view_w())
             sound_event(SOUND_PIP, b->r);
         return;
     }
@@ -502,7 +513,9 @@ void tank_update(int pan_x, int pan_y)
 
     if (pan_x || pan_y) {
         follow = -1;
-        place_view(view_x + pan_x * PAN_PX_PER_TICK, view_y + pan_y * PAN_PX_PER_TICK);
+        int step = rd_to_world(PAN_PX_PER_TICK) > 0 ? rd_to_world(PAN_PX_PER_TICK) : 1;
+
+        place_view(view_x + pan_x * step, view_y + pan_y * step);
     } else if (follow >= 0) {
         follow_step();
     }
@@ -511,7 +524,7 @@ void tank_update(int pan_x, int pan_y)
         rd_dirty_all();                 /* the light changed everywhere  */
     update_surface();
 
-    sound_set_current(clamp(iabs(current_at(view_x + VIEW_W / 2, SWISH_PROBE_Y)) *
+    sound_set_current(clamp(iabs(current_at(view_x + rd_view_w() / 2, SWISH_PROBE_Y)) *
                             CURRENT_LEVEL_SCALE, 0, 255));
     food_update();
     fish_update(tick_count);

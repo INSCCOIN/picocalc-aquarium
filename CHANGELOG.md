@@ -6,6 +6,20 @@ the version here matches the `VERSION` define in `aquarium_const.h`.
 
 ## [Unreleased]
 
+## [0.04A] - 2026-12-14
+
+### Added
+- Zoom: `+` (or `=`, `Z`) zooms in and `-` (or `Shift`-`Z`) zooms out, about
+  the middle of the view, through 50%, 100%, 200% and 400%. Zoomed out, four
+  world pixels are averaged into one; zoomed in, each is drawn as a block.
+  Panels, boxes and notices keep their size, and following, panning, feeding
+  and snapshots work at any zoom. Edit mode goes back to 100%.
+
+### Changed
+- The renderer draws the world through its own callback (`rd_set_world`) and
+  scales it onto the screen; what `rd_present` is given draws only the boxes
+  and panels, in screen coordinates. `rd_screen_canvas` is gone.
+
 ## [0.03A] - 2026-12-14
 
 Deeper water, weather, themes and new fish.

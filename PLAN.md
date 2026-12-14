@@ -144,6 +144,17 @@ Done:
   from the chosen theme; `OCEANTHM.TXT` reads and writes them in the
   `OCEANART.TXT` style.
 
+## Zoom (0.04A)
+
+`render.c` keeps a zoom (`zin` / `zout` screen pixels per world pixel).
+Dirty boxes in the world are scaled to the screen's tiles. For each dirty
+run, the world under it is composed at world scale (in place at 100%, or in
+a scratch buffer: small when zoomed in, then each pixel drawn as a block;
+large when zoomed out, a strip at a time so the buffer stays small, then
+2 x 2 blocks averaged), and then the screen's boxes and panels are drawn over
+it at screen scale. The rest of the program asks `rd_view_w()` and
+`rd_view_h()` how much of the world is in view.
+
 Ideas for later:
 
 - Sound on the PC builds (and thunder).

@@ -23,6 +23,16 @@ static int      tile = TILE_SMALL;
 static int      tiles_x = VIEW_W / TILE_SMALL, tiles_y = VIEW_H / TILE_SMALL;
 static int      org_x, org_y;
 
+/* Zoom: a world pixel is zin / zout screen pixels. Zoomed in, a tile's
+ * world is composed small in the scratch buffer and each pixel drawn as a
+ * zin x zin block; zoomed out, it is composed large, a strip at a time,
+ * and each zout x zout block averaged into one pixel. */
+static const uint8_t ZOOM_IN[ZOOM_LEVELS]  = ZOOM_IN_TAB;
+static const uint8_t ZOOM_OUT[ZOOM_LEVELS] = ZOOM_OUT_TAB;
+static int      zoom = ZOOM_DEFAULT, zin = 1, zout = 1;
+static uint16_t scratch[ZOOM_SCRATCH_PIXELS];
+static ComposeFn world_fn;
+
 void rd_init(void)
 {
     rd_dirty_all();
@@ -49,6 +59,50 @@ void rd_origin(int *ox, int *oy)
 {
     *ox = org_x;
     *oy = org_y;
+}
+
+void rd_set_world(ComposeFn world)
+{
+    world_fn = world;
+}
+
+void rd_set_zoom(int level)
+{
+    if (level < 0)
+        level = 0;
+    if (level >= ZOOM_LEVELS)
+        level = ZOOM_LEVELS - 1;
+    if (level == zoom)
+        return;
+    zoom = level;
+    zin = ZOOM_IN[level];
+    zout = ZOOM_OUT[level];
+    rd_dirty_all();
+}
+
+int rd_zoom(void)
+{
+    return zoom;
+}
+
+int rd_zoom_pct(void)
+{
+    return 100 * zin / zout;
+}
+
+int rd_view_w(void)
+{
+    return VIEW_W * zout / zin;
+}
+
+int rd_view_h(void)
+{
+    return VIEW_H * zout / zin;
+}
+
+int rd_to_world(int screen_px)
+{
+    return screen_px * zout / zin;
 }
 
 void rd_set_tile(int size)
@@ -109,25 +163,96 @@ void rd_dirty_rect(int x, int y, int w, int h)
 
 /* a world box: the screen may show it where it is, or a world's width to
  * either side (the world wraps) */
-void rd_dirty_world(int x, int y, int w, int h)
+static int floor_div(int a, int b)
 {
-    int sx = x - org_x;
-    int sy = y - org_y;
-
-    if (sy >= VIEW_H || sy + h <= 0)
-        return;
-    rd_dirty_rect(sx, sy, w, h);
-    rd_dirty_rect(sx - WORLD_W, sy, w, h);
-    rd_dirty_rect(sx + WORLD_W, sy, w, h);
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
 
-Canvas rd_screen_canvas(const Canvas *c)
+static void dirty_scaled(int wx, int wy, int w, int h)
 {
-    Canvas s = *c;
+    int sx0 = floor_div(wx * zin, zout), sy0 = floor_div(wy * zin, zout);
+    int sx1 = floor_div((wx + w - 1) * zin, zout) + zin - 1;
+    int sy1 = floor_div((wy + h - 1) * zin, zout) + zin - 1;
 
-    s.x = c->x - org_x;
-    s.y = c->y - org_y;
-    return s;
+    rd_dirty_rect(sx0, sy0, sx1 - sx0 + 1, sy1 - sy0 + 1);
+}
+
+void rd_dirty_world(int x, int y, int w, int h)
+{
+    int wx = x - org_x;
+    int wy = y - org_y;
+
+    if (w <= 0 || h <= 0 || wy >= rd_view_h() || wy + h <= 0)
+        return;
+    dirty_scaled(wx, wy, w, h);
+    dirty_scaled(wx - WORLD_W, wy, w, h);
+    dirty_scaled(wx + WORLD_W, wy, w, h);
+}
+
+/* ===================================================================== */
+/*  Composing a piece of the screen                                       */
+/* ===================================================================== */
+static uint16_t average4(uint16_t a, uint16_t b, uint16_t c, uint16_t d)
+{
+    int r = (a >> 11) + (b >> 11) + (c >> 11) + (d >> 11);
+    int g = ((a >> 5) & 63) + ((b >> 5) & 63) + ((c >> 5) & 63) + ((d >> 5) & 63);
+    int bl = (a & 31) + (b & 31) + (c & 31) + (d & 31);
+
+    return (uint16_t)(((r >> 2) << 11) | ((g >> 2) << 5) | (bl >> 2));
+}
+
+/* the world under the screen piece dst (screen coordinates), into dst */
+static void compose_world(Canvas *dst)
+{
+    Canvas w;
+
+    if (!world_fn)
+        return;
+    if (zin == 1 && zout == 1) {
+        w = *dst;
+        w.x = org_x + dst->x;
+        w.y = org_y + dst->y;
+        world_fn(&w);
+        return;
+    }
+    if (zin > 1) {                      /* small, then each pixel a block */
+        w.px = scratch;
+        w.x = org_x + dst->x / zin;
+        w.y = org_y + dst->y / zin;
+        w.w = (dst->w + zin - 1) / zin;
+        w.h = (dst->h + zin - 1) / zin;
+        world_fn(&w);
+        for (int r = 0; r < dst->h; r++) {
+            const uint16_t *src = scratch + (r / zin) * w.w;
+            uint16_t *out = dst->px + r * dst->w;
+
+            for (int i = 0; i < dst->w; i++)
+                out[i] = src[i / zin];
+        }
+        return;
+    }
+    /* zoomed out: strips of world as wide as the scratch allows */
+    int wh = dst->h * zout;
+    int strip = (ZOOM_SCRATCH_PIXELS / wh) / zout * zout;
+
+    if (strip < zout)
+        strip = zout;
+    for (int off = 0; off < dst->w * zout; off += strip) {
+        w.px = scratch;
+        w.x = org_x + dst->x * zout + off;
+        w.y = org_y + dst->y * zout;
+        w.w = dst->w * zout - off < strip ? dst->w * zout - off : strip;
+        w.h = wh;
+        world_fn(&w);
+        for (int r = 0; r < dst->h; r++) {
+            const uint16_t *a = scratch + (r * 2) * w.w;
+            const uint16_t *b = a + w.w;
+            uint16_t *out = dst->px + r * dst->w + off / zout;
+
+            for (int i = 0; i < w.w / zout; i++)
+                out[i] = average4(a[2 * i], a[2 * i + 1], b[2 * i], b[2 * i + 1]);
+        }
+    }
 }
 
 int rd_present(ComposeFn compose)
@@ -154,9 +279,10 @@ int rd_present(ComposeFn compose)
                 tx++;
 
             c.px = run_buf[async_on ? next_buf : 0];
-            c.x = org_x + start * tile;
-            c.y = org_y + ty * tile;
+            c.x = start * tile;
+            c.y = ty * tile;
             c.w = (tx - start) * tile;
+            compose_world(&c);
             compose(&c);
             if (async_on) {
                 plat_blit_async(c.px, start * tile, ty * tile, c.w, c.h);
@@ -176,15 +302,14 @@ int rd_capture(ComposeFn compose, int (*emit)(const Canvas *c))
 
     plat_blit_wait();                   /* neither buffer may be in flight */
     c.px = run_buf[0];
-    c.x = org_x;
     c.w = VIEW_W;
-    c.h = TILE_LARGE;
-    for (int ty = VIEW_H / TILE_LARGE - 1; ty >= 0; ty--) {
-        c.x = org_x;
-        c.y = org_y + ty * TILE_LARGE;
+    c.h = TILE_SMALL;
+    for (int ty = VIEW_H / TILE_SMALL - 1; ty >= 0; ty--) {
+        c.x = 0;
+        c.y = ty * TILE_SMALL;
+        compose_world(&c);
         compose(&c);
-        Canvas s = rd_screen_canvas(&c);
-        if (!emit(&s))
+        if (!emit(&c))
             return 0;
     }
     return 1;
