@@ -284,6 +284,41 @@ static void new_plan(Fish *p, int sp, int slot)
             return;
         }
     }
+    if (sp == SP_HAWK && rnd() % 3 != 0) {  /* perched, watching          */
+        p->tspeed = 0;
+        p->ty = (int16_t)rnd_range(d->y_max - 30, d->y_max);
+    }
+    if (sp == SP_WRASSE && !light_is_night() && rnd() % 2 == 0) {
+        /* the cleaner goes to see one of the big fish */
+        int best = -1, bd = WRASSE_SEE;
+
+        for (int k = 0; k < FISH_SLOTS[SP_GROUPER] + FISH_SLOTS[SP_PARROT]; k++) {
+            int s = k < FISH_SLOTS[SP_GROUPER] ? SP_GROUPER : SP_PARROT;
+            const Fish *g = &fishes[first[s] + (k < FISH_SLOTS[SP_GROUPER] ? k : k - FISH_SLOTS[SP_GROUPER])];
+            int dd;
+
+            if (!g->live)
+                continue;
+            dd = iabs(wrap_dx((int)(p->x >> 8), (int)(g->x >> 8))) +
+                 iabs((int)(g->y >> 8) - yi);
+            if (dd < bd) {
+                bd = dd;
+                best = (int)(g - fishes);
+            }
+        }
+        if (best >= 0) {
+            int dx = wrap_dx((int)(p->x >> 8), (int)(fishes[best].x >> 8));
+
+            p->ty = (int16_t)clamp((int)(fishes[best].y >> 8) + rnd_range(-6, 6),
+                                   d->y_min, d->y_max);
+            if (iabs(dx) > 14)
+                face(p, dx);
+            else
+                p->tspeed = (int16_t)(p->tspeed / 3);
+            p->timer = (uint16_t)(p->timer / 2 + 1);
+            return;
+        }
+    }
     p->shelter = 0;
     if (night_rest(sp)) {
         int n = decor_cave_count();
@@ -1247,6 +1282,35 @@ static void draw_marks(Canvas *c, const Pose *ps, const SpeciesDef *d,
             strip(c, ps, rx - 3 + (k * 5) / 6, -d->ry - k, -d->ry - k, COL_LURE_STALK);
         break;
     }
+    case MK_GRAMMA:                                     /* yellow behind */
+        for (int u = -rx + 1; u <= -1; u++)
+            strip(c, ps, u, -body_h(d, u), body_h(d, u), lk->mark1);
+        strip(c, ps, rx - 1, -1, -1, lk->mark2);        /* the eye line */
+        break;
+    case MK_MANDARIN:                                   /* blue squiggles */
+        for (int u = -rx + 2; u <= rx - 2; u++) {
+            int h = body_h(d, u);
+            int v = ((u & 3) == 0 ? -h / 2 : (u & 3) == 2 ? h / 2 : 0);
+            strip(c, ps, u, v, v, lk->mark1);
+            if ((u & 3) == 1)
+                strip(c, ps, u, -h + 1, -h + 1, lk->mark2);
+        }
+        break;
+    case MK_HAWK:                                       /* a dark band, pale belly */
+        for (int u = -rx + 2; u <= rx - 2; u++) {
+            int h = body_h(d, u);
+            strip(c, ps, u, -h + 1, -h + 1, lk->mark1);
+            strip(c, ps, u, h - 1, h, lk->mark2);
+        }
+        break;
+    case MK_WRASSE:                                     /* a black stripe widening to the tail */
+        for (int u = -rx + 1; u <= rx; u++) {
+            int w = (rx - u) / (rx > 2 ? rx / 2 : 1);
+            strip(c, ps, u, -w / 2, w / 2, lk->mark1);
+            if (u < -rx / 2)
+                strip(c, ps, u, -body_h(d, u), -body_h(d, u), lk->mark2);
+        }
+        break;
     default:
         break;
     }

@@ -37,8 +37,8 @@ void battery_service(uint32_t now_ms)
         was_on = on;
         mark();
     }
-    if (!on)
-        return;
+    if (!on && settings_count(ROW_POWER) != POWER_AUTO)
+        return;                             /* AUTO power needs the readings */
     if (!started) {                         /* the first read waits a moment */
         started = true;
         next_read = now_ms + BATT_FIRST_MS;
@@ -53,11 +53,16 @@ void battery_service(uint32_t now_ms)
         return;
     }
     failures = 0;
-    if (!known || new_percent != percent || new_charging != charging)
+    if (on && (!known || new_percent != percent || new_charging != charging))
         mark();
     known = true;
     percent = new_percent;
     charging = new_charging;
+}
+
+int battery_on_battery(void)
+{
+    return known && !charging;
 }
 
 void battery_compose(Canvas *c)

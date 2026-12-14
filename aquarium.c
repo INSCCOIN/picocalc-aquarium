@@ -81,6 +81,8 @@
 #include "sound.h"
 #include "tank.h"
 #include "theme.h"
+#include "seasons.h"
+#include "visitors.h"
 #include "weather.h"
 
 /* ===================================================================== */
@@ -121,6 +123,7 @@ static char     status1[STATUS_LEN], status2[STATUS_LEN];   /* as drawn    */
 static bool     status_was_on = true;
 static bool     loaded_ok;
 static uint32_t fps_start_ms;
+static uint32_t present_ms;                 /* when the screen was last drawn */
 static int      fps_frames, fps_tiles, fps_us;
 static int      shown_fps, shown_tiles, shown_ms;
 
@@ -179,6 +182,18 @@ int main(void)
         update_notice(plat_now_ms());
         update_status(plat_now_ms());
         battery_service(plat_now_ms());
+
+        /* the power saver draws about 15 times a second, and sleeps
+         * between: the ocean still moves at its own pace */
+        int saver = settings_count(ROW_POWER) == POWER_SAVER ||
+                    (settings_count(ROW_POWER) == POWER_AUTO && battery_on_battery());
+        if (saver && !splash_on && !panel_is_open() && !edit_is_open() &&
+            plat_now_ms() - present_ms < SAVER_FRAME_MS) {
+            if (ticks == 0)
+                plat_sleep_ms(IDLE_SLEEP_MS);
+            continue;
+        }
+        present_ms = plat_now_ms();
 
         uint32_t t0 = plat_now_us();
         int tiles = rd_present(compose_all);
@@ -445,6 +460,19 @@ static void handle_key(int code, int down)
         snprintf(notice_text, sizeof notice_text, NOTICE_WEATHER, weather_name());
         show_notice(notice_text, NOTICE_MS);
         return;
+    case 's':
+    case 'S':
+        seasons_next();
+        snprintf(notice_text, sizeof notice_text, NOTICE_SEASON, seasons_name());
+        show_notice(notice_text, NOTICE_MS);
+        return;
+    case 'v':
+    case 'V': {
+        const char *who = visitors_call();
+
+        show_notice(who ? who : NOTICE_NO_VISITORS, NOTICE_MS);
+        return;
+    }
     case 'k':
     case 'K':
         sound_hush();                   /* the SD write takes a while      */

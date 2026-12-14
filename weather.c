@@ -156,7 +156,8 @@ void weather_update(uint32_t tick, int view_x, int view_y)
         mark_sky(view_x);
 
     /* lightning in a full storm, and the light under clouds */
-    if (storm > 200 && rnd() % LIGHTNING_ODDS == 0 && flash_t == 0)
+    if (storm > 200 && rnd() % LIGHTNING_ODDS == 0 && flash_t == 0 &&
+        !settings_count(ROW_MOTION))    /* CALM: no flashes            */
         flash_t = LIGHTNING_TICKS;
     int fl = 0;
 
@@ -201,12 +202,14 @@ int weather_surface_dy(int wx)
 
 int weather_wave_gain(void)
 {
-    return 256 + storm * WX_WAVE_GAIN / 256 + rain / 8;
+    int g = 256 + storm * WX_WAVE_GAIN / 256 + rain / 8;
+
+    return settings_count(ROW_MOTION) ? 128 + g / 4 : g;  /* CALM: gentle */
 }
 
 int weather_wave_steps(void)
 {
-    return storm > 128 ? 2 : 1;
+    return storm > 128 && !settings_count(ROW_MOTION) ? 2 : 1;
 }
 
 int weather_current_gain(void)

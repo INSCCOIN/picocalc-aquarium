@@ -300,6 +300,98 @@ static const char ART_TURTLE_B_DATA[] =   /* 44 x 22 */
     "..................................oo........"
     "............................................";
 
+static const char     ART_GRAMMA_KEYS[] = "pLPyYkeo";
+static const uint16_t ART_GRAMMA_COLS[] = {
+    PIX(150,  60, 200)  /* p */,
+    PIX(185, 105, 230)  /* L */,
+    PIX(120,  40, 170)  /* P */,
+    PIX(255, 215,  40)  /* y */,
+    PIX(255, 240, 130)  /* Y */,
+    PIX( 20,  15,  30)  /* k */,
+    PIX(255, 255, 255)  /* e */,
+    PIX( 60,  20,  70)  /* o */
+};
+static const char ART_GRAMMA_DATA[] =   /* 20 x 10 */
+    ".......oooooooo....."
+    "o....ooYPPPPPkko...."
+    "Yoo.oYYYLLLLLLLPo..."
+    "yyyo.oyyppppppppeo.."
+    "yyyyoyyypppppppkkpo."
+    "yyyyyyyyppppppppkppo"
+    "yyyooyyyppppppppppo."
+    "yoo..oyypppppppppo.."
+    "o.....oopppppppoo..."
+    "........ooooooo.....";
+
+static const char     ART_MANDARIN_KEYS[] = "rbgakeo";
+static const uint16_t ART_MANDARIN_COLS[] = {
+    PIX(255, 125,  30)  /* r */,
+    PIX( 40, 110, 230)  /* b */,
+    PIX( 60, 200, 150)  /* g */,
+    PIX(255, 160,  70)  /* a */,
+    PIX( 15,  15,  25)  /* k */,
+    PIX(255, 255, 255)  /* e */,
+    PIX( 30,  40,  90)  /* o */
+};
+static const char ART_MANDARIN_DATA[] =   /* 22 x 14 */
+    ".......oaaaabo........"
+    "......obaabbaao......."
+    "..ooo.oaaaaagao......."
+    ".obbboagaagrrbbooo...."
+    "oaaaaaorrrrbbrrrrboo.."
+    "oagagarbbbbrrgrggrkeo."
+    "gaaaargrrrrgrrrrrgkrro"
+    "abaabbrrggrrbbrrbrrggo"
+    "baaaarbrrrrbrrrrrrbrro"
+    "ogaaagrrbbrrgrrrgrrbbo"
+    "oabbbaorrrrgrrbbrrgro."
+    ".oaaao.oaarrbrrooooo.."
+    "..ooo..oaabaaao......."
+    "........oooooo........";
+
+static const char     ART_HAWK_KEYS[] = "rlRkweo";
+static const uint16_t ART_HAWK_COLS[] = {
+    PIX(235,  35,  40)  /* r */,
+    PIX(255,  95,  85)  /* l */,
+    PIX(195,  25,  35)  /* R */,
+    PIX( 25,  10,  15)  /* k */,
+    PIX(255, 235, 235)  /* w */,
+    PIX(255, 255, 255)  /* e */,
+    PIX( 80,  10,  15)  /* o */
+};
+static const char ART_HAWK_DATA[] =   /* 20 x 12 */
+    ".....owoooowo.owo..."
+    ".....oRRRRRRRoRo...."
+    "oo..oRRRRRRRRRRRo..."
+    "RRo..ookkkkkkkklo..."
+    "RRRo.oklllllllkkko.."
+    "RRRRokrrrrrrrrkekro."
+    "RRRRrrrrrrrrrrkkkrro"
+    "RRRoorrrrrrrrrrrrro."
+    "Roo..orrrrrrrrrrro.."
+    "o.....oRRRRRRRRRo..."
+    ".......oRRRRoooo...."
+    "........oooo........";
+
+static const char     ART_WRASSE_KEYS[] = "wbBkeo";
+static const uint16_t ART_WRASSE_COLS[] = {
+    PIX(235, 240, 250)  /* w */,
+    PIX( 60, 150, 245)  /* b */,
+    PIX( 30,  90, 220)  /* B */,
+    PIX( 15,  15,  30)  /* k */,
+    PIX(255, 255, 255)  /* e */,
+    PIX( 20,  40,  90)  /* o */
+};
+static const char ART_WRASSE_DATA[] =   /* 22 x 8 */
+    ".........oooooo......."
+    "oo......owwwwwwoo....."
+    "BBo.oooobwwwwwwwwoooo."
+    "Bkkokkkkkwwwwwwwwwewwo"
+    "Bkkkkkkkkkkkkkkkkkkkkk"
+    "Bkookkkkkwwwwwwwwwwwwo"
+    "oo..oooobwwwwwwwwoooo."
+    "........ooooooooo.....";
+
 static const ArtPic ART_BUILTIN[ART_COUNT] = {
     { "CLOWNFISH", 24, 14, ART_CLOWN_DATA, ART_CLOWN_KEYS, ART_CLOWN_COLS,
       sizeof ART_CLOWN_KEYS - 1 },
@@ -321,6 +413,14 @@ static const ArtPic ART_BUILTIN[ART_COUNT] = {
       sizeof ART_TURTLE_A_KEYS - 1 },
     { "SEA TURTLE B", 44, 22, ART_TURTLE_B_DATA, ART_TURTLE_A_KEYS, ART_TURTLE_A_COLS,
       sizeof ART_TURTLE_A_KEYS - 1 },
+    { "ROYAL GRAMMA", 20, 10, ART_GRAMMA_DATA, ART_GRAMMA_KEYS, ART_GRAMMA_COLS,
+      sizeof ART_GRAMMA_KEYS - 1 },
+    { "MANDARINFISH", 22, 14, ART_MANDARIN_DATA, ART_MANDARIN_KEYS, ART_MANDARIN_COLS,
+      sizeof ART_MANDARIN_KEYS - 1 },
+    { "FLAME HAWKFISH", 20, 12, ART_HAWK_DATA, ART_HAWK_KEYS, ART_HAWK_COLS,
+      sizeof ART_HAWK_KEYS - 1 },
+    { "CLEANER WRASSE", 22, 8, ART_WRASSE_DATA, ART_WRASSE_KEYS, ART_WRASSE_COLS,
+      sizeof ART_WRASSE_KEYS - 1 },
 };
 
 #endif /* ART_CONST_H */

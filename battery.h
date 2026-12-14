@@ -17,6 +17,7 @@
 /* call often with the clock: reads when due and marks its box for redrawing
  * when it looks different (or was switched on or off) */
 void battery_service(uint32_t now_ms);
+int  battery_on_battery(void);          /* 1: read, and not charging        */
 void battery_compose(Canvas *c);
 
 #endif /* BATTERY_H */

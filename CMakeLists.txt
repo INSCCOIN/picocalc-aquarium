@@ -72,6 +72,8 @@ add_executable(picocalc-aquarium
     motes.c
     sand.c
     weather.c
+    seasons.c
+    visitors.c
     theme.c
     food.c
     layout.c

@@ -155,7 +155,25 @@ large when zoomed out, a strip at a time so the buffer stays small, then
 it at screen scale. The rest of the program asks `rd_view_w()` and
 `rd_view_h()` how much of the world is in view.
 
+## Seasons, visitors and power (0.05A)
+
+- `seasons.c` works out the season from the days `light.c` counts (or the
+  setting), hands `light.c` a tint for the water bands, scales the marine
+  snow, and on spawning nights keeps a small pool of rising specks drawn
+  after the tint. `decor.c` keeps a list of the corals for it.
+- `visitors.c` has one big visitor near the surface (a manta, drawn
+  normally, or a whale, drawn by darkening the water already drawn so it
+  looks far off), one giant squid in the trench, the siphonophores, and the
+  fixed deep things: smoke and tube worms at every vent below the dark zone,
+  and the whale fall. It draws in three passes: behind everything, among the
+  animals, and after the tint for what glows.
+- Four new species are appended after the anglerfish, so the deep loop
+  `SP_LANTERN..SP_ANGLER` stays as it was; each has a pixel-art picture.
+- Power saver: the main loop still runs every tick, but only presents a
+  frame every 66 ms; Auto reads the battery to decide.
+- Calm motion: `weather.c` gives no lightning and smaller storm waves.
+
 Ideas for later:
 
 - Sound on the PC builds (and thunder).
-- More pixel art (the new fish are drawn as shapes).
+- More pixel art for the older fish still drawn as shapes.

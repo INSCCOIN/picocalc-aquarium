@@ -8,6 +8,7 @@
 #include "light.h"
 #include "motes.h"
 #include "render.h"
+#include "seasons.h"
 #include "settings.h"
 #include "tank.h"
 #include "world.h"
@@ -56,9 +57,12 @@ static void place(Mote *m, int vx, int vy, int from_top)
 
 void motes_apply_settings(void)
 {
-    int n = settings_count(ROW_SNOW), d = settings_detail(ROW_SNOW);
+    int n = settings_count(ROW_SNOW) * seasons_snow_pct() / 100;
+    int d = settings_detail(ROW_SNOW);
     int vx, vy;
 
+    if (n > MOTES_MAX)
+        n = MOTES_MAX;
     tank_view(&vx, &vy);
     for (int i = 0; i < MOTES_MAX; i++) {
         Mote *m = &motes[i];

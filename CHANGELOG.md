@@ -6,6 +6,46 @@ the version here matches the `VERSION` define in `aquarium_const.h`.
 
 ## [Unreleased]
 
+## [0.05A] - 2026-12-14
+
+More sea life, seasons, coral spawning, and power and motion settings.
+
+### Added
+- Four new reef fish, each with its own pixel art (and a shape for the
+  Shapes style):
+  - royal gramma, purple in front and yellow behind, close to the rocks;
+  - mandarinfish, orange with blue and green swirls, slow, just over the sand;
+  - flame hawkfish, red, often perched still on the floor, then darting;
+  - cleaner wrasse, white with a black stripe, which goes to visit the
+    groupers and parrotfish by day.
+- Visitors (a **Visitors** row on `F1`, and `V` to call one now):
+  - manta rays glide through the open water, mostly in summer;
+  - a whale's dark shape passes far off behind the reef, mostly in winter;
+  - a giant squid comes to patrol the trench every few minutes;
+  - siphonophores, chains of glowing beads, drift in the dark zone (a
+    **Siphonophores** row on `F1`, 0 to 4);
+  - the deep vents are black smokers, with red-plumed tube worms round
+    their feet and dark smoke rising;
+  - a whale's skeleton lies on the trench floor.
+- Seasons (`S`, and a **Seasons** row on `F4`): off, auto (a season every 7
+  days) or held at one. Each tints the water (green spring, clear summer,
+  amber autumn, blue winter), changes how much plankton drifts, and brings
+  its own visitors.
+- Coral spawning (a **Coral spawning** row on `F4`: off, full moon, nightly):
+  that night the corals near the view release glowing specks that rise to
+  the surface.
+- **Power** row on `F4`: Full, Saver (about 15 frames a second, sleeping in
+  between) or Auto (Saver on battery, Full when charging). With Auto the
+  battery is read even when the battery box is off.
+- **Motion** row on `F4`: Full or Calm (no lightning flashes, gentler storm
+  waves).
+
+### Changed
+- Up to 170 fish at once (was 151).
+- The settings file holds more rows (version 3), and the life file is version
+  3. Files saved by older versions are not read (the defaults are used);
+  save again from this version.
+
 ## [0.04A] - 2026-12-14
 
 ### Added

@@ -24,7 +24,7 @@ typedef struct {
 
 enum { ART_CLOWN, ART_BTANG, ART_YTANG, ART_BUTTERFLY, ART_PUFFER,
        ART_PUFFER_BIG, ART_SEAHORSE, ART_CRAB, ART_TURTLE_A, ART_TURTLE_B,
-       ART_COUNT };
+       ART_GRAMMA, ART_MANDARIN, ART_HAWK, ART_WRASSE, ART_COUNT };
 
 const ArtPic *art_get(int id);          /* the user's, the built-in, or NULL */
 int  art_for_fish(int species, int puff_stage);     /* an ART_ id, or -1   */

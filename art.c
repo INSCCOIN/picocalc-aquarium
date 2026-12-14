@@ -44,6 +44,10 @@ int art_for_fish(int species, int puff_stage)
     case SP_BTANG:     return ART_BTANG;
     case SP_YTANG:     return ART_YTANG;
     case SP_BUTTERFLY: return ART_BUTTERFLY;
+    case SP_GRAMMA:    return ART_GRAMMA;
+    case SP_MANDARIN:  return ART_MANDARIN;
+    case SP_HAWK:      return ART_HAWK;
+    case SP_WRASSE:    return ART_WRASSE;
     case SP_PUFFER:    return puff_stage >= PUFF_STAGES / 2 ? ART_PUFFER_BIG
                                                             : ART_PUFFER;
     default:           return -1;

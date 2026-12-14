@@ -26,6 +26,7 @@ static uint16_t sky = SKY_NIGHT;
 static int      weather_dim = 256;                  /* clouds, 256: none  */
 static int      flash;                              /* lightning, added   */
 static uint32_t days;                               /* nights gone by     */
+static int      sea_r = 256, sea_g = 256, sea_b = 256;  /* the season's   */
 
 static uint8_t  tab_r[LIGHT_BANDS][32];
 static uint8_t  tab_g[LIGHT_BANDS][64];
@@ -85,9 +86,9 @@ static void make_tables(void)
                 dg = DEPTH_G_MIN - (DEPTH_G_MIN - DARK_G) * t / 256;
                 db = DEPTH_B_MIN - (DEPTH_B_MIN - DARK_B) * t / 256;
             }
-            mr = dr * nr / 256 + flash;
-            mg = dg * ng / 256 + flash;
-            mb = db * nb / 256 + flash;
+            mr = (dr * nr / 256) * sea_r / 256 + flash;
+            mg = (dg * ng / 256) * sea_g / 256 + flash;
+            mb = (db * nb / 256) * sea_b / 256 + flash;
             if (mr > 256) mr = 256;
             if (mg > 256) mg = 256;
             if (mb > 256) mb = 256;
@@ -175,6 +176,21 @@ void light_next(void)
 void light_theme_changed(void)
 {
     force = 1;
+}
+
+uint32_t light_days(void)
+{
+    return days;
+}
+
+void light_set_season(int r, int g, int b)
+{
+    if (r != sea_r || g != sea_g || b != sea_b) {
+        sea_r = r;
+        sea_g = g;
+        sea_b = b;
+        force = 1;
+    }
 }
 
 int light_moon_phase(void)

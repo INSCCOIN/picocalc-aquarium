@@ -24,6 +24,8 @@ int  decor_eel_home(int n, int *x, int *y, int *dir);
 
 /* caves: how many, and the i-th one's hollow: the middle of its floor,
  * its half width and its height */
+int  decor_coral_count(void);           /* brain and branching corals      */
+void decor_coral(int i, int *x, int *y);    /* a point on its top          */
 int  decor_cave_count(void);
 void decor_cave(int i, int *x, int *y, int *hx, int *h);
 

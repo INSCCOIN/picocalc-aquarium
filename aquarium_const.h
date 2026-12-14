@@ -14,8 +14,8 @@
 #include "platform.h"     /* the PK_ key codes the panel pages use */
 
 /* Shown on the splash panel; the firmware build reads it from this line, so
- * keep it in the form  #define VERSION "V0.04A"  on one line. */
-#define VERSION "V0.04A"
+ * keep it in the form  #define VERSION "V0.05A"  on one line. */
+#define VERSION "V0.05A"
 
 /* ------------------------------------------------------------------ */
 /*  Pixel format: RGB565, as the LCD wants it                           */
@@ -388,6 +388,8 @@ static const int16_t WHALE_GAP_MS[WHALE_NOTES] = { 0, 900, 1700, 2700 };
 #define NOTICE_ZOOM_MIN "ZOOM %d%%: AS FAR AS IT GOES"
 #define NOTICE_ZOOM_RESET "ZOOM 100% FOR EDITING"
 #define NOTICE_WEATHER "WEATHER: %s"
+#define NOTICE_SEASON  "SEASON: %s"
+#define NOTICE_NO_VISITORS "VISITORS ARE OFF (F1)"
 #define NOTICE_THEMES_SAVED "THEMES SAVED: OCEANTHM.TXT"
 #define NOTICE_LOADED "LOADED FROM THE SD CARD"
 #define NOTICE_NOFILE "NOTHING SAVED ON THE CARD"
@@ -468,14 +470,16 @@ enum {
     /* F1: sea life */
     ROW_SARDINE, ROW_CHROMIS, ROW_CLOWN, ROW_BTANG, ROW_YTANG, ROW_ANGEL,
     ROW_BUTTERFLY, ROW_PARROT, ROW_GROUPER, ROW_PUFFER, ROW_SHARK,
-    ROW_LION, ROW_IDOL, ROW_BARRACUDA, ROW_TRIGGER, ROW_LANTERN, ROW_ANGLER,
+    ROW_LION, ROW_IDOL, ROW_BARRACUDA, ROW_TRIGGER, ROW_GRAMMA, ROW_MANDARIN,
+    ROW_HAWK, ROW_WRASSE, ROW_LANTERN, ROW_ANGLER, ROW_SIPHON, ROW_VISITORS,
     ROW_JELLY, ROW_SEAHORSE, ROW_EEL, ROW_TURTLE, ROW_CRAB, ROW_BLENNY,
     ROW_SNAILS, ROW_SHRIMP,
     /* F3: the sea floor */
     ROW_KELP, ROW_SEAGRASS, ROW_FAN, ROW_ANEMONE, ROW_BRAIN, ROW_BRANCH,
     ROW_ROCKS, ROW_WRECK, ROW_CAVES, ROW_VENTS, ROW_BUBBLES,
     /* F4: the world */
-    ROW_CURRENT, ROW_DAY, ROW_WEATHER, ROW_THEME, ROW_LIFE, ROW_SNOW, ROW_WAVES, ROW_ART, ROW_TILE,
+    ROW_CURRENT, ROW_DAY, ROW_WEATHER, ROW_SEASON, ROW_SPAWNING, ROW_THEME,
+    ROW_POWER, ROW_MOTION, ROW_LIFE, ROW_SNOW, ROW_WAVES, ROW_ART, ROW_TILE,
     ROW_CORE2, ROW_STATUS, ROW_BATTERY,
     /* F2: sounds */
     ROW_SND_PLOPS, ROW_SND_SURF, ROW_SND_SWISH, ROW_SND_SNAP, ROW_SND_WHALE,
@@ -497,6 +501,11 @@ enum {
 #define IDOL_MAX         5
 #define BARRACUDA_MAX    4
 #define TRIGGER_MAX      4
+#define WRASSE_SEE     220          /* a cleaner wrasse sees big fish this far */
+#define GRAMMA_MAX       6
+#define MANDARIN_MAX     4
+#define HAWK_MAX         4
+#define WRASSE_MAX       5
 #define LANTERN_MAX     24
 #define ANGLER_MAX       2
 #define JELLY_MAX        4
@@ -525,6 +534,41 @@ enum { WX_CLEAR, WX_AUTO, WX_RAIN, WX_STORM };
 static const char *const WEATHER_NAMES[WEATHER_MODES] = {
     "CLEAR", "AUTO", "RAIN", "STORM"
 };
+/* the seasons: OFF, AUTO turns with the days, or held at one of them */
+#define SEASON_MODES     6
+enum { SEASON_OFF, SEASON_AUTO, SEASON_SPRING, SEASON_SUMMER, SEASON_AUTUMN,
+       SEASON_WINTER };
+static const char *const SEASON_NAMES[SEASON_MODES] = {
+    "OFF", "AUTO", "SPRING", "SUMMER", "AUTUMN", "WINTER"
+};
+#define SEASON_DAYS      7          /* days in each season with AUTO       */
+/* coral spawning: never, on full-moon nights, or every night */
+#define SPAWN_MODES      3
+enum { SPAWN_OFF, SPAWN_FULL_MOON, SPAWN_NIGHTLY };
+static const char *const SPAWN_NAMES[SPAWN_MODES] = {
+    "OFF", "FULL MOON", "NIGHTLY"
+};
+/* power: FULL speed, SAVER caps the frame rate, AUTO saves on battery */
+#define POWER_MODES      3
+enum { POWER_FULL, POWER_SAVER, POWER_AUTO };
+static const char *const POWER_NAMES[POWER_MODES] = {
+    "FULL", "SAVER", "AUTO"
+};
+#define SAVER_FRAME_MS  66          /* about 15 frames a second           */
+/* motion: FULL, or CALM (no lightning flashes, gentler waves) */
+static const char *const MOTION_NAMES[2] = { "FULL", "CALM" };
+#define SIPHON_MAX       4          /* glowing siphonophores, deep down    */
+#define SPAWN_SPECKS    90          /* coral spawn specks at once          */
+#define SPAWN_ODDS      20          /* a free speck starts 1 tick in this  */
+#define SPECK_RISE_MIN  40          /* rising speed, 1/256 px a tick       */
+#define SPECK_RISE_MAX 110
+#define SPECK_LIFE    1500          /* ticks a speck lasts                 */
+#define SIPHON_BEADS    10          /* beads in a siphonophore's chain     */
+#define VISIT_GAP_MIN   40          /* seconds between big visitors        */
+#define VISIT_GAP_MAX  120
+#define SQUID_GAP_MIN   90          /* and between giant squid             */
+#define SQUID_GAP_MAX  240
+#define WHALEFALL_X   (TRENCH_X0 + TRENCH_SLOPE + 32)  /* the skeleton     */
 #define THEMES_MAX       8          /* built-in themes and the user's (theme.c) */
 #define THEMES_BUILTIN   5
 #define THEME_NAME_MAX  12
@@ -569,8 +613,14 @@ static const SettingRow SETTING_ROWS[ROW_COUNT] = {
     { "MOORISH IDOLS",IDOL_MAX,       1,  3,   3,   3, SHOW_NUMBER, 0 },
     { "BARRACUDA",    BARRACUDA_MAX,  1,  2,   3,   3, SHOW_NUMBER, 0 },
     { "TRIGGERFISH",  TRIGGER_MAX,    1,  2,   3,   3, SHOW_NUMBER, 0 },
+    { "ROYAL GRAMMA", GRAMMA_MAX,     1,  3,   3,   3, SHOW_NUMBER, 0 },
+    { "MANDARINFISH", MANDARIN_MAX,   1,  2,   3,   3, SHOW_NUMBER, 0 },
+    { "HAWKFISH",     HAWK_MAX,       1,  2,   3,   3, SHOW_NUMBER, 0 },
+    { "CLEANER WRASSE",WRASSE_MAX,    1,  2,   3,   3, SHOW_NUMBER, 0 },
     { "LANTERNFISH",  LANTERN_MAX,    2, 14,   3,   3, SHOW_NUMBER, 0 },
     { "ANGLERFISH",   ANGLER_MAX,     1,  1,   3,   3, SHOW_NUMBER, 0 },
+    { "SIPHONOPHORES",SIPHON_MAX,     1,  2,   0,   0, SHOW_NUMBER, 0 },
+    { "VISITORS",      1,             1,  1,   0,   0, SHOW_ONOFF, 0 },
     { "JELLYFISH",    JELLY_MAX,      1,  3,   3,   3, SHOW_NUMBER, 0 },
     { "SEAHORSES",    SEAHORSE_MAX,   1,  2,   3,   3, SHOW_NUMBER, 0 },
     { "MORAY EELS",   EEL_MAX,        1,  1,   3,   3, SHOW_NUMBER, 0 },
@@ -595,7 +645,11 @@ static const SettingRow SETTING_ROWS[ROW_COUNT] = {
     { "CURRENT",       4,  1,  3,   0,   0, SHOW_NUMBER, 0 },
     { "DAY LENGTH",    DAY_LENGTHS - 1, 1, 2, 0, 0, SHOW_NAMES, DAY_NAMES },
     { "WEATHER",       WEATHER_MODES - 1, 1, 1, 0, 0, SHOW_NAMES, WEATHER_NAMES },
+    { "SEASONS",       SEASON_MODES - 1, 1, 1, 0, 0, SHOW_NAMES, SEASON_NAMES },
+    { "CORAL SPAWNING",SPAWN_MODES - 1, 1, 1, 0, 0, SHOW_NAMES, SPAWN_NAMES },
     { "THEME",         THEMES_MAX - 1, 1, 0, 0, 0, SHOW_THEME, 0 },
+    { "POWER",         POWER_MODES - 1, 1, 0, 0, 0, SHOW_NAMES, POWER_NAMES },
+    { "MOTION",        1,  1,  0,   0,   0, SHOW_NAMES, MOTION_NAMES },
     { "LIFE MODE",     1,  1,  0,   0,   0, SHOW_ONOFF, 0 },
     { "MARINE SNOW",  MOTES_MAX, 8, 24, 2,   2, SHOW_NUMBER, 0 },
     { "WAVES",         1,  1,  1,   2,   2, SHOW_ONOFF, 0 },
@@ -620,37 +674,42 @@ static const SettingRow SETTING_ROWS[ROW_COUNT] = {
 /*  markings and a lighter belly. All lengths are pixels; speeds are    */
 /*  1/256 pixel per tick (a tick is TICK_US).                           */
 /* ------------------------------------------------------------------ */
-#define SPECIES_COUNT   17
+#define SPECIES_COUNT   21
 enum { SP_SARDINE, SP_CHROMIS, SP_CLOWN, SP_BTANG, SP_YTANG, SP_ANGEL,
        SP_BUTTERFLY, SP_PARROT, SP_GROUPER, SP_PUFFER, SP_SHARK,
-       SP_LION, SP_IDOL, SP_BARRACUDA, SP_TRIGGER, SP_LANTERN, SP_ANGLER };
+       SP_LION, SP_IDOL, SP_BARRACUDA, SP_TRIGGER, SP_LANTERN, SP_ANGLER,
+       SP_GRAMMA, SP_MANDARIN, SP_HAWK, SP_WRASSE };
 #define FISH_MAX   (SARDINE_MAX + CHROMIS_MAX + CLOWN_MAX + BTANG_MAX + \
                     YTANG_MAX + ANGEL_MAX + BUTTERFLY_MAX + PARROT_MAX + \
                     GROUPER_MAX + PUFFER_MAX + SHARK_MAX + LION_MAX + \
                     IDOL_MAX + BARRACUDA_MAX + TRIGGER_MAX + LANTERN_MAX + \
-                    ANGLER_MAX)
+                    ANGLER_MAX + GRAMMA_MAX + MANDARIN_MAX + HAWK_MAX + \
+                    WRASSE_MAX)
 static const uint8_t FISH_SLOTS[SPECIES_COUNT] = {
     SARDINE_MAX, CHROMIS_MAX, CLOWN_MAX, BTANG_MAX, YTANG_MAX, ANGEL_MAX,
     BUTTERFLY_MAX, PARROT_MAX, GROUPER_MAX, PUFFER_MAX, SHARK_MAX,
-    LION_MAX, IDOL_MAX, BARRACUDA_MAX, TRIGGER_MAX, LANTERN_MAX, ANGLER_MAX
+    LION_MAX, IDOL_MAX, BARRACUDA_MAX, TRIGGER_MAX, LANTERN_MAX, ANGLER_MAX,
+    GRAMMA_MAX, MANDARIN_MAX, HAWK_MAX, WRASSE_MAX
 };
 static const uint8_t FISH_ROW[SPECIES_COUNT] = {
     ROW_SARDINE, ROW_CHROMIS, ROW_CLOWN, ROW_BTANG, ROW_YTANG, ROW_ANGEL,
     ROW_BUTTERFLY, ROW_PARROT, ROW_GROUPER, ROW_PUFFER, ROW_SHARK,
-    ROW_LION, ROW_IDOL, ROW_BARRACUDA, ROW_TRIGGER, ROW_LANTERN, ROW_ANGLER
+    ROW_LION, ROW_IDOL, ROW_BARRACUDA, ROW_TRIGGER, ROW_LANTERN, ROW_ANGLER,
+    ROW_GRAMMA, ROW_MANDARIN, ROW_HAWK, ROW_WRASSE
 };
 static const char *const SPECIES_NAME[SPECIES_COUNT] = {
     "SARDINE", "CHROMIS", "CLOWNFISH", "BLUE TANG", "YELLOW TANG",
     "ANGELFISH", "BUTTERFLYFISH", "PARROTFISH", "GROUPER", "PUFFERFISH",
     "REEF SHARK", "LIONFISH", "MOORISH IDOL", "BARRACUDA", "TRIGGERFISH",
-    "LANTERNFISH", "ANGLERFISH"
+    "LANTERNFISH", "ANGLERFISH", "ROYAL GRAMMA", "MANDARINFISH",
+    "FLAME HAWKFISH", "CLEANER WRASSE"
 };
 
 /* markings, drawn at detail 3 */
 enum { MK_NONE, MK_SARDINE, MK_CHROMIS, MK_CLOWN, MK_BTANG, MK_YTANG,
        MK_ANGEL, MK_FRENCH, MK_BUTTERFLY, MK_PARROT, MK_SPOTS, MK_PUFFER,
        MK_SHARK, MK_LION, MK_IDOL, MK_BARRACUDA, MK_TRIGGER, MK_LANTERN,
-       MK_ANGLER };
+       MK_ANGLER, MK_GRAMMA, MK_MANDARIN, MK_HAWK, MK_WRASSE };
 /* tails and top fins */
 enum { TAIL_FAN, TAIL_FORK, TAIL_CRESCENT };
 enum { FIN_LONG, FIN_DORSAL, FIN_SPINES, FIN_BANNER };
@@ -723,7 +782,19 @@ static const SpeciesDef SPECIES[SPECIES_COUNT] = {
       100, 280, 700, 870,  30, 360, 1 },
     /* anglerfish: round and dark, a glowing lure, waits near the floor */
     { 10, 8,  4, 5,  2, 2, 0,  3, 3, 2,  0, TAIL_FAN, FIN_LONG,
-        0,  70, 820, 900,  90, 1800, 1 }
+        0,  70, 820, 900,  90, 1800, 1 },
+    /* royal gramma: small, purple and yellow, keeps close to the rocks */
+    { 6, 3,  3, 3,  2, 2, 0,  2, 1, 1,  0, TAIL_FORK, FIN_LONG,
+       40, 160, 500, 595,  30, 480, 0 },
+    /* mandarinfish: small and slow, just over the sand */
+    { 6, 4,  3, 4,  4, 3, 0,  2, 1, 1,  0, TAIL_FAN, FIN_LONG,
+       20,  90, 575, 600,  40, 600, 0 },
+    /* flame hawkfish: perches and darts, often quite still */
+    { 7, 4,  3, 3,  3, 2, 0,  2, 1, 2,  0, TAIL_FAN, FIN_LONG,
+        0, 150, 520, 600,  40, 600, 0 },
+    /* cleaner wrasse: slender, visits the big fish */
+    { 8, 2,  3, 3,  1, 1, 0,  2, 0, 1,  0, TAIL_FAN, FIN_LONG,
+       90, 260, 380, 590,  30, 480, 0 }
 };
 
 /* What a fish looks like: colours and markings. A species has one look or
@@ -735,7 +806,7 @@ typedef struct {
 
 #define FISH_LOOKS_MAX   2
 static const uint8_t FISH_LOOK_N[SPECIES_COUNT] = { 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1,
-                                                   2, 1, 1, 2, 1, 1 };
+                                                   2, 1, 1, 2, 1, 1, 1, 1, 1, 1 };
 static const FishLook FISH_LOOK[SPECIES_COUNT][FISH_LOOKS_MAX] = {
     /* sardine: silver, a dark blue back, a row of dark spots */
     { { MK_SARDINE, PIX(185, 200, 215), PIX(240, 245, 250), PIX(150, 170, 190),
@@ -802,7 +873,19 @@ static const FishLook FISH_LOOK[SPECIES_COUNT][FISH_LOOKS_MAX] = {
         PIX( 40,  50,  70), PIX(120, 255, 240), PIX( 60, 170, 255) } },
     /* anglerfish: dark brown, pale teeth, a glowing lure */
     { { MK_ANGLER, PIX( 75,  55,  45), PIX(105,  80,  65), PIX( 60,  45,  38),
-        PIX( 60,  45,  38), PIX(240, 235, 220), PIX(120, 255, 220) } }
+        PIX( 60,  45,  38), PIX(240, 235, 220), PIX(120, 255, 220) } },
+    /* royal gramma: purple in front, yellow behind */
+    { { MK_GRAMMA, PIX(150,  60, 200), PIX(185, 105, 230), PIX(120,  40, 170),
+        PIX(255, 215,  40), PIX(255, 215,  40), PIX( 20,  15,  30) } },
+    /* mandarinfish: orange with blue and green bands */
+    { { MK_MANDARIN, PIX(255, 125,  30), PIX(255, 160,  70), PIX(255, 150,  60),
+        PIX(255, 150,  60), PIX( 40, 110, 230), PIX( 60, 200, 150) } },
+    /* flame hawkfish: red, a black line under the dorsal */
+    { { MK_HAWK, PIX(235,  35,  40), PIX(255,  95,  85), PIX(195,  25,  35),
+        PIX(195,  25,  35), PIX( 25,  10,  15), PIX(255, 235, 235) } },
+    /* cleaner wrasse: white and blue, a black stripe */
+    { { MK_WRASSE, PIX(235, 240, 250), PIX(245, 248, 255), PIX( 60, 150, 245),
+        PIX( 30,  90, 220), PIX( 15,  15,  30), PIX( 60, 150, 245) } }
 };
 #define COL_LURE_STALK      PIX( 90,  70,  55)
 #define COL_BANNER          PIX(250, 250, 245)
@@ -898,7 +981,7 @@ static const int8_t SCHOOL_OFF[SCHOOL_PLACES][2] = {
 #define LIFE_FILE           "OCEAN.LIF"
 #define LIFE_MARK0          'O'
 #define LIFE_MARK1          'L'
-#define LIFE_VERSION          2
+#define LIFE_VERSION          3
 #define SNAIL_EGG_SECS       240    /* a snail lays eggs about this often  */
 #define SNAIL_HATCH_SECS     180    /* and they hatch after this           */
 #define EGGS_MAX               4
@@ -1478,8 +1561,8 @@ static const DecorPal BLENNY_PAL[3] = {
 #define SETTINGS_FILE       "OCEAN.CFG"
 #define SETTINGS_MARK0      'O'
 #define SETTINGS_MARK1      'C'
-#define SETTINGS_VERSION      2     /* raise it when rows are inserted     */
-#define SETTINGS_FILE_MAX   128
+#define SETTINGS_VERSION  3     /* raise it when rows are inserted     */
+#define SETTINGS_FILE_MAX   160
 #define SETTINGS_SAVE_TRIES   2
 
 /* ------------------------------------------------------------------ */

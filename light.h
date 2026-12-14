@@ -20,8 +20,10 @@ uint16_t light_sky_col(void);
 void     light_tint(Canvas *c);
 void     light_next(void);              /* on to dusk, night, dawn or day   */
 const char *light_phase_name(void);
-int      light_moon_phase(void);
-void     light_theme_changed(void);     /* the sky's colour changed         */        /* 0 new .. MOON_PHASES / 2 full    */
+int      light_moon_phase(void);        /* 0 new .. MOON_PHASES / 2 full    */
+void     light_theme_changed(void);     /* the sky's colour changed         */
+uint32_t light_days(void);              /* days gone by                     */
+void     light_set_season(int r, int g, int b);   /* the water's tint, 256 */
 void     light_set_weather(int dim, int flash);   /* clouds, lightning     */
 
 #endif /* LIGHT_H */

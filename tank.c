@@ -26,12 +26,14 @@
 #include "motes.h"
 #include "sand.h"
 #include "theme.h"
+#include "visitors.h"
 #include "weather.h"
 #include "platform.h"
 #include "plants.h"
 #include "render.h"
 #include "settings.h"
 #include "sound.h"
+#include "seasons.h"
 #include "tank.h"
 #include "world.h"
 
@@ -350,6 +352,7 @@ void tank_reseed(uint32_t seed)
     jellies_reseed(seed);
     critters_reseed(seed);
     motes_reseed(seed);
+    visitors_reseed(seed);
 }
 
 /* ===================================================================== */
@@ -401,6 +404,8 @@ void tank_apply_settings(void)
     critters_apply_settings();
     motes_apply_settings();
     weather_apply_settings();
+    seasons_apply_settings();
+    visitors_apply_settings();
     light_apply_settings();
 }
 
@@ -534,6 +539,8 @@ void tank_update(int pan_x, int pan_y)
     critters_update(tick_count);
     motes_update(view_x, view_y);
     weather_update(tick_count, view_x, view_y);
+    seasons_update(tick_count, view_x, view_y);
+    visitors_update(tick_count, view_x, view_y);
     sand_update();
 
     for (int i = 0; i < BUBBLES_MAX; i++)
@@ -739,11 +746,13 @@ void tank_compose(Canvas *c)
     for (int k = 0; k < n; k++) sand_compose_tracks(c, shifts[k]);
     for (int k = 0; k < n; k++) draw_sky(c, shifts[k]);
     for (int k = 0; k < n; k++) weather_compose_sky(c, shifts[k]);
+    for (int k = 0; k < n; k++) visitors_compose(c, shifts[k], VIS_DISTANT);
     for (int k = 0; k < n; k++) plants_compose(c, shifts[k], LAYER_BACK);
     for (int k = 0; k < n; k++) decor_compose(c, shifts[k]);
     for (int k = 0; k < n; k++) food_compose(c, shifts[k], 1);
     for (int k = 0; k < n; k++) dwellers_compose(c, shifts[k]);
     for (int k = 0; k < n; k++) critters_compose(c, shifts[k], LAYER_BACK);
+    for (int k = 0; k < n; k++) visitors_compose(c, shifts[k], VIS_MIDDLE);
     for (int k = 0; k < n; k++) jellies_compose(c, shifts[k], 0);
     for (int k = 0; k < n; k++) fish_compose(c, shifts[k]);
     for (int k = 0; k < n; k++) sand_compose_puffs(c, shifts[k]);
@@ -758,4 +767,6 @@ void tank_compose(Canvas *c)
     for (int k = 0; k < n; k++) jellies_compose(c, shifts[k], 1);
     for (int k = 0; k < n; k++) motes_compose(c, shifts[k], 1);
     for (int k = 0; k < n; k++) fish_compose_glow(c, shifts[k]);
+    for (int k = 0; k < n; k++) visitors_compose(c, shifts[k], VIS_GLOW);
+    for (int k = 0; k < n; k++) seasons_compose(c, shifts[k]);
 }

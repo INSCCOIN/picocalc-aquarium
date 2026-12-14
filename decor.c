@@ -31,6 +31,7 @@ static uint32_t built_gen;
 static int      vent_list[VENTS_MAX], vents;
 static int      perch_list[PERCH_MAX], perches;
 static int      cave_list[CAVE_MAX], caves;
+static int      coral_list[BRAIN_MAX + BRANCH_MAX], corals;
 
 static uint8_t rock_w[3][3][2][ROCK_ROWS_MAX];
 static int     rock_w_made;
@@ -94,7 +95,7 @@ static void mark_decor(const Decor *d, const LayoutDef *it)
 
 static void make_lists(void)
 {
-    vents = perches = caves = 0;
+    vents = perches = caves = corals = 0;
     for (int i = 0; i < layout_count(); i++) {
         int kind = layout_item(i)->kind;
 
@@ -104,6 +105,9 @@ static void make_lists(void)
             vent_list[vents++] = i;
         if (kind == LK_CAVE && caves < CAVE_MAX)
             cave_list[caves++] = i;
+        if ((kind == LK_BRAIN || kind == LK_BRANCH) &&
+            corals < BRAIN_MAX + BRANCH_MAX)
+            coral_list[corals++] = i;
         if ((kind == LK_ROCK || kind == LK_BRAIN) && perches < PERCH_MAX)
             perch_list[perches++] = i;
     }
@@ -187,6 +191,20 @@ void decor_vent(int i, int *x, int *y)
 
     *x = d->x;
     *y = d->y - VENT_LIFT;
+}
+
+int decor_coral_count(void)
+{
+    return corals;
+}
+
+void decor_coral(int i, int *x, int *y)
+{
+    const Decor *d = &decor[coral_list[i % (corals ? corals : 1)]];
+
+    *x = d->x;
+    *y = d->y - (layout_item(coral_list[i % (corals ? corals : 1)])->kind == LK_BRAIN
+                 ? 8 : 16);
 }
 
 int decor_eel_home(int n, int *x, int *y, int *dir)

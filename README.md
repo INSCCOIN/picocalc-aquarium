@@ -22,8 +22,15 @@ yellow tangs, angelfish, butterflyfish, parrotfish, groupers, pufferfish that
 puff up when startled, lionfish, moorish idols, barracudas, triggerfish, reef
 sharks, jellyfish, seahorses that hold on to kelp, moray eels that live in the
 shipwreck, sea turtles that brush the floor in puffs of sand, hermit crabs,
-blennies, snails and shrimp. Down in the trench's dark zone, lanternfish shine
-with rows of lights and anglerfish wait with glowing lures. The sea floor has
+blennies, snails and shrimp, and four small reef fish: royal grammas,
+mandarinfish, flame hawkfish that perch on the floor, and cleaner wrasses
+that visit the groupers and parrotfish. Down in the trench's dark zone,
+lanternfish shine with rows of lights, anglerfish wait with glowing lures,
+glowing siphonophores drift, a giant squid patrols now and then, black
+smokers stand among tube worms and a whale's skeleton lies on the floor.
+The year turns through **seasons** (manta rays in summer, a whale passing
+far off in winter), and on **coral spawning** nights the corals release
+clouds of glowing specks. The sea floor has
 kelp, seagrass, sea fans, anemones, brain and branch coral, rocks, **caves**
 where fish shelter at night, a shipwreck and vents sending up bubbles, and it
 can be rearranged in **edit mode**. **Themes** change the colours of the water,
@@ -51,6 +58,12 @@ compared on the real screen.
 ![The five built-in themes](screenshots/themes.png)
 ![Zoomed out to 50%](screenshots/zoom-out.png)
 ![Zoomed in to 200%](screenshots/zoom-in.png)
+![A manta ray in summer](screenshots/manta.png)
+![A whale passing far off](screenshots/whale.png)
+![The giant squid, siphonophores and a black smoker](screenshots/squid.png)
+![Coral spawning night](screenshots/spawning.png)
+![The four seasons](screenshots/seasons.png)
+![The four new reef fish](screenshots/newfish.png)
 ![Edit mode](screenshots/edit.png)
 ![Life mode](screenshots/life.png)
 
@@ -79,6 +92,8 @@ The splash panel and the settings pages:
 | `N` | sea | on to the next time of day (dusk, night, dawn, day) |
 | `W` | sea | on to the next weather: clear, auto, rain, storm |
 | `T` | sea | on to the next theme |
+| `S` | sea | on to the next season setting: off, auto, spring, summer, autumn, winter |
+| `V` | sea | call a visitor now: a manta ray, a whale, then the giant squid (in the trench) |
 | `K` | sea | write all the themes to `OCEANTHM.TXT` on the SD card, to copy and change |
 | `E` | sea | edit mode (see below) |
 | `F1` `F2` `F3` `F4` | sea or splash | the settings pages: sea life, sounds, sea floor, the world |
@@ -99,9 +114,12 @@ card at start: press `L` on the splash panel.
 
 - **F1, sea life:** sardines, chromis, clownfish, blue tang, yellow tang,
   angelfish, butterflyfish, parrotfish, groupers, pufferfish, reef sharks,
-  lionfish, moorish idols, barracudas, triggerfish, lanternfish, anglerfish,
-  jellyfish, seahorses, moray eels, sea turtles, hermit crabs, blennies,
-  snails, shrimp. Up to 151 fish at once.
+  lionfish, moorish idols, barracudas, triggerfish, royal grammas,
+  mandarinfish, flame hawkfish, cleaner wrasses, lanternfish, anglerfish,
+  siphonophores (0 to 4), **Visitors** (the mantas, whales, giant squid,
+  black smokers and whale fall, on or off), jellyfish, seahorses, moray
+  eels, sea turtles, hermit crabs, blennies, snails, shrimp. Up to 170 fish
+  at once.
 - **F2, sounds:** vent bubbles, ocean surf, current swish, shrimp snaps, whale
   song, each on or off.
 - **F3, the sea floor:** kelp, seagrass, sea fans, anemones, brain coral,
@@ -113,8 +131,17 @@ card at start: press `L` on the splash panel.
     **Hold**, which keeps the light where it is.
   - **Weather** Clear, Auto (the default: it changes by itself every few
     minutes), Rain or Storm.
+  - **Seasons** Off, Auto (the default: a season every 7 days), or held at
+    Spring, Summer, Autumn or Winter.
+  - **Coral spawning** Off, Full moon (the default) or Nightly.
   - **Theme** Ocean, Tropical, Kelp Forest, Arctic, Twilight, or one of
     yours from `OCEANTHM.TXT`.
+  - **Power** Full (the default), Saver (draws about 15 frames a second and
+    sleeps in between: the sea moves at the same pace, a little less
+    smoothly, for longer battery life) or Auto (Saver when the PicoCalc is
+    on battery and not charging).
+  - **Motion** Full or Calm (no lightning flashes, gentler waves in storms),
+    for anyone who finds flashing or busy motion uncomfortable.
   - **Life mode** off or on.
   - **Marine snow** 0 to 64 motes (detail 2: some glow at night).
   - **Waves** on or off.
@@ -126,6 +153,22 @@ card at start: press `L` on the splash panel.
 
 ## The ocean
 
+- **Seasons.** With Seasons on Auto the year moves on a season every 7
+  days. Spring tints the water green and fills it with plankton (more marine
+  snow); summer is clear; autumn is amber; winter is cold and blue with less
+  snow. Each change is announced.
+- **Visitors.** Every minute or two a big visitor may pass: manta rays
+  gliding through the open water in summer (sometimes in spring), the dark
+  shape of a whale far off behind the reef in winter (sometimes in autumn),
+  either when Seasons is off. A giant squid comes to patrol the trench every
+  few minutes. Siphonophores, long chains of glowing beads, drift in the dark
+  zone; the vents down there are black smokers, ringed with red-plumed tube
+  worms and pouring out dark smoke; and the bones of a whale lie on the
+  trench floor. `V` calls one by at once.
+- **Coral spawning.** On the full-moon night (or every night, if set), the
+  brain and branch corals near the view let go glowing pink, white and
+  orange specks that rise slowly to the surface, and "CORAL SPAWNING
+  TONIGHT" is announced. Press `N` until night to see it.
 - **Zoom.** At 50% each screen pixel is the average of four of the world's,
   so the whole reef fits on the screen; at 200% and 400% each world pixel is
   drawn as a block. The panels and boxes stay their usual size. Following,
@@ -227,7 +270,9 @@ The **Pixel** art style draws some animals from hand-made pixel art:
 - the pufferfish, flat and puffed;
 - the seahorse;
 - the hermit crab;
-- the sea turtle, in two flipper poses.
+- the sea turtle, in two flipper poses;
+- the royal gramma, the mandarinfish, the flame hawkfish and the cleaner
+  wrasse.
 
 The pictures are in [`art_const.h`](art_const.h): one character per pixel, and
 each picture has its own colours. The other animals are baked from their shapes
@@ -237,7 +282,8 @@ You can draw your own. Put an `OCEANART.TXT` in the root folder of the SD card
 and press `L` on the splash panel. A picture there takes the place of the
 built-in one with the same name (`CLOWNFISH`, `BLUE TANG`, `YELLOW TANG`,
 `BUTTERFLYFISH`, `PUFFERFISH`, `PUFFERFISH BIG`, `SEAHORSE`, `HERMIT CRAB`,
-`SEA TURTLE A`, `SEA TURTLE B`). The pictures face right:
+`SEA TURTLE A`, `SEA TURTLE B`, `ROYAL GRAMMA`, `MANDARINFISH`,
+`FLAME HAWKFISH`, `CLEANER WRASSE`). The pictures face right:
 
 ```
 # lines that start with # are notes
@@ -310,6 +356,8 @@ render.c, render.h         the dirty-tile screen, world coordinates, zoom, the d
 tank.c, tank.h             the sea: sky, moon, surface, water, sand, the trench, current, bubbles, the view, following
 light.c, light.h           the day, the light with depth, clouds and lightning
 weather.c, weather.h       rain and storms
+seasons.c, seasons.h       the seasons and coral spawning
+visitors.c, visitors.h     mantas, whales, the giant squid, siphonophores, black smokers, the whale fall
 sand.c, sand.h             tracks in the sand and puffs of sand
 theme.c, theme.h           themes and OCEANTHM.TXT
 fish.c, fish.h             the fish: schools, reef fish, sharks, pufferfish, the deep, caves at night, life

@@ -50,6 +50,8 @@ picocalc_desktop_app(
         ${TOP}/motes.c
         ${TOP}/sand.c
         ${TOP}/weather.c
+        ${TOP}/seasons.c
+        ${TOP}/visitors.c
         ${TOP}/theme.c
         ${TOP}/food.c
         ${TOP}/layout.c
