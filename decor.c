@@ -30,6 +30,7 @@ static int      details[LAYOUT_KINDS];
 static uint32_t built_gen;
 static int      vent_list[VENTS_MAX], vents;
 static int      perch_list[PERCH_MAX], perches;
+static int      cave_list[CAVE_MAX], caves;
 
 static uint8_t rock_w[3][3][2][ROCK_ROWS_MAX];
 static int     rock_w_made;
@@ -65,6 +66,7 @@ static void box_of(const LayoutDef *it, int *hx, int *h)
     case LK_BRAIN:  *hx = BRAIN_RX[v] + 2;    *h = BRAIN_H[v] + 3;    break;
     case LK_BRANCH: *hx = BRANCH_BOX_HX;      *h = BRANCH_BOX_H;      break;
     case LK_WRECK:  *hx = WRECK_BOX_HX;       *h = WRECK_BOX_H;       break;
+    case LK_CAVE:   *hx = CAVE_HX[v] + 2;     *h = CAVE_H[v] + 3;     break;
     default:        *hx = VENT_HX + 2;        *h = VENT_H + 3;        break;
     }
 }
@@ -92,7 +94,7 @@ static void mark_decor(const Decor *d, const LayoutDef *it)
 
 static void make_lists(void)
 {
-    vents = perches = 0;
+    vents = perches = caves = 0;
     for (int i = 0; i < layout_count(); i++) {
         int kind = layout_item(i)->kind;
 
@@ -100,6 +102,8 @@ static void make_lists(void)
             continue;
         if (kind == LK_VENT && vents < VENTS_MAX)
             vent_list[vents++] = i;
+        if (kind == LK_CAVE && caves < CAVE_MAX)
+            cave_list[caves++] = i;
         if ((kind == LK_ROCK || kind == LK_BRAIN) && perches < PERCH_MAX)
             perch_list[perches++] = i;
     }
@@ -224,6 +228,22 @@ int decor_eel_home(int n, int *x, int *y, int *dir)
     (void)wrecks;
     (void)rocks;
     return 0;
+}
+
+int decor_cave_count(void)
+{
+    return caves;
+}
+
+void decor_cave(int i, int *x, int *y, int *hx, int *h)
+{
+    int k = cave_list[i % (caves ? caves : 1)];
+    int v = layout_item(k)->variant & 3;
+
+    *x = decor[k].x + CAVE_IN_X[v];
+    *y = decor[k].y;
+    *hx = CAVE_IN_HX[v];
+    *h = CAVE_IN_H[v];
 }
 
 int decor_perch_count(void)
@@ -443,6 +463,67 @@ static void draw_wreck(Canvas *c, const Decor *d, int v, int det, int shift)
 }
 
 /* ===================================================================== */
+/*  Caves                                                                 */
+/* ===================================================================== */
+static void draw_cave(Canvas *c, const Decor *d, int i, int v, int det, int shift)
+{
+    const DecorPal *pal = &ROCK_PAL[(i + 1) & 1];
+    int hx = CAVE_HX[v], h = CAVE_H[v];
+    int ihx = CAVE_IN_HX[v], ih = CAVE_IN_H[v];
+    int cx = d->x + shift, ox = cx + CAVE_IN_X[v];
+
+    for (int r = 0; r < h; r++) {
+        int y = d->y - r;
+
+        if (y < c->y || y >= c->y + c->h)
+            continue;
+        int w = dome_half(hx, h, r);
+        int wi = r < ih ? dome_half(ihx, ih, r) : -1;
+        int x0 = cx - w, x1 = cx + w;
+        uint16_t col = pal->col;
+        if (wi < 0) {
+            cv_hline(c, x0, y, x1 - x0 + 1, col);
+        } else {
+            int a = ox - wi, b = ox + wi;
+
+            if (a > x0)
+                cv_hline(c, x0, y, (a < x1 ? a : x1 + 1) - x0, col);
+            if (b < x1)
+                cv_hline(c, b + 1 > x0 ? b + 1 : x0, y, x1 - (b + 1 > x0 ? b + 1 : x0) + 1, col);
+            if (det >= 2) {             /* the hollow: shadow, darkest up high */
+                int sa = a > x0 ? a : x0, sb = b < x1 ? b : x1;
+                uint16_t sh = r > ih * 2 / 3 ? CAVE_SHADOW_TOP : CAVE_SHADOW_BOT;
+
+                if (sb >= sa)
+                    cv_hline(c, sa, y, sb - sa + 1, sh);
+                if (a > x0)
+                    cv_pixel(c, a, y, pal->lo);
+                if (b < x1)
+                    cv_pixel(c, b, y, pal->lo);
+            }
+        }
+        if (det >= 2) {
+            if (r >= h - 2)
+                cv_hline(c, cx - w / 2, y, w + 1, pal->hi);
+            cv_pixel(c, x0, y, pal->hi);
+            cv_pixel(c, x1, y, pal->lo);
+            if (r == ih && wi < 0)      /* the roof's underside */
+                cv_hline(c, ox - ihx / 2, y, ihx + 1, pal->lo);
+        }
+        if (det >= 2 && (r * 5 + i) % 4 == 0)  /* cracks and layers   */
+            for (int x = x0 + 2 + (r * 3 + i) % 7; x < x1 - 2; x += 7 + (r & 3)) {
+                int sa = ox - wi, sb = ox + wi;
+
+                if (wi < 0 || x + 2 < sa || x > sb)
+                    cv_hline(c, x, y, 3, pal->lo);
+            }
+        if (det >= 3 && (r * 7 + i * 5) % 5 == 0)       /* a crust of life */
+            cv_hline(c, x0 + 2 + (r * 13 + i) % (w > 3 ? 2 * w - 4 : 1), y, 2,
+                     ENCRUST_COLS[(r + i) & 3]);
+    }
+}
+
+/* ===================================================================== */
 /*  Vent                                                                  */
 /* ===================================================================== */
 static void draw_vent(Canvas *c, const Decor *d, int det, int shift)
@@ -487,6 +568,7 @@ void decor_compose(Canvas *c, int shift)
         case LK_BRAIN:  draw_brain(c, d, i, v, det, shift);  break;
         case LK_BRANCH: draw_branch(c, d, i, v, det, shift); break;
         case LK_WRECK:  draw_wreck(c, d, v, det, shift);     break;
+        case LK_CAVE:   draw_cave(c, d, i, v, det, shift);   break;
         default:        draw_vent(c, d, det, shift);         break;
         }
     }

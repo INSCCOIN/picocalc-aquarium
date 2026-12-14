@@ -10,6 +10,7 @@
 #include "aquarium_const.h"
 #include "render.h"
 #include "settings.h"
+#include "theme.h"
 #include "panel.h"
 
 static int is_open;
@@ -195,6 +196,8 @@ void panel_compose(Canvas *c)
         if (r->count_max) {
             if (r->show == SHOW_NAMES && r->names)
                 snprintf(text, sizeof text, "%s", r->names[settings_count(i)]);
+            else if (r->show == SHOW_THEME)
+                snprintf(text, sizeof text, "%s", theme_name(settings_count(i)));
             else if (r->show == SHOW_ONOFF)
                 snprintf(text, sizeof text, "%s", settings_count(i) ? " ON" : "OFF");
             else

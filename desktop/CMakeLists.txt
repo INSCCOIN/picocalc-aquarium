@@ -48,6 +48,9 @@ picocalc_desktop_app(
         ${TOP}/sprite.c
         ${TOP}/light.c
         ${TOP}/motes.c
+        ${TOP}/sand.c
+        ${TOP}/weather.c
+        ${TOP}/theme.c
         ${TOP}/food.c
         ${TOP}/layout.c
         ${TOP}/critters.c

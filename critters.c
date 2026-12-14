@@ -16,6 +16,7 @@
 #include "food.h"
 #include "plants.h"
 #include "render.h"
+#include "sand.h"
 #include "settings.h"
 #include "tank.h"
 #include "world.h"
@@ -331,6 +332,8 @@ typedef struct {
     uint16_t timer;
     uint8_t  frame, ft;
     uint8_t  breathe;       /* on its way up                              */
+    uint8_t  floor;         /* gliding down to brush the sea floor        */
+    uint8_t  brushing;      /* and touching it now                        */
     uint8_t  live;
     Drawn    k;
 } Turtle;
@@ -346,8 +349,12 @@ static void turtle_plan(Turtle *t)
     else
         t->vx = (int16_t)(t->vx < 0 ? -sp : sp);
     t->breathe = rnd() % TURTLE_BREATHE_ODDS == 0;
+    t->floor = !t->breathe && rnd() % TURTLE_FLOOR_ODDS == 0;
+    t->brushing = 0;
     t->ty = (int16_t)(t->breathe ? SURFACE_Y + 14 : rnd_range(TURTLE_Y_MIN, TURTLE_Y_MAX));
     t->timer = (uint16_t)rnd_range(300, 900);
+    if (t->floor)
+        t->timer = (uint16_t)rnd_range(1500, 2400);     /* a long glide */
 }
 
 static void turtle_place(Turtle *t)
@@ -363,6 +370,23 @@ static void turtle_update(Turtle *t)
     int y = (int)(t->y >> 8);
 
     t->x = wrap_x256(t->x + t->vx);
+    if (t->floor) {                         /* follow the floor down      */
+        int xi = (int)(t->x >> 8);
+        int top = tank_sand_top(xi);
+
+        t->ty = (int16_t)(top - TURTLE_FLOOR_UP);
+        if (top > SAND_BASE_Y + 30)
+            t->ty = TURTLE_Y_MAX;           /* not down into the trench  */
+        else if (iabs(y - t->ty) <= 2) {
+            int behind = xi - (t->vx > 0 ? 1 : -1) * 8;
+
+            if (!t->brushing)               /* the first touch: a puff    */
+                sand_puff(xi, top, 10, 2);
+            else if (t->timer % TURTLE_PUFF_TICKS == 0)
+                sand_puff(behind, tank_sand_top(behind), 3, 1);
+            t->brushing = 1;
+        }
+    }
     if (y < t->ty - 1)
         t->y += 48;
     else if (y > t->ty + 1)
@@ -464,7 +488,11 @@ static void crab_update(Crab *k)
                 k->vx = (int16_t)(k->f * CRAWL_SEEK_SPEED);
             }
         }
+        int was = (int)(k->x >> 8) / CRAB_TRACK_PX;
+
         k->x = wrap_x256(k->x + k->vx);
+        if (k->vx && (int)(k->x >> 8) / CRAB_TRACK_PX != was)
+            sand_track((int)(k->x >> 8) - k->f * 4, TRACK_FEET);
         if (k->vx && ++k->ft >= CRAB_FRAME_TICKS) {
             k->ft = 0;
             k->frame ^= 1;
@@ -555,6 +583,10 @@ static void blenny_update(Blenny *b)
             b->hop = 0;
             b->x = b->tx;
             b->y = b->ty;
+            if (b->y >= tank_sand_top(b->x) - 1) {  /* landed on the sand */
+                sand_track(b->x, TRACK_SCUFF);
+                sand_puff(b->x, b->y, 2, 1);
+            }
             b->timer = (uint16_t)rnd_range(BLENNY_SIT_MIN, BLENNY_SIT_MAX);
         }
         return;
@@ -563,8 +595,22 @@ static void blenny_update(Blenny *b)
         b->f = (int8_t)-b->f;               /* looks about                */
     if (b->timer && --b->timer)
         return;
-    /* hop to a perch not too far off, or look the other way */
+    /* hop to a perch not too far off, or down onto the sand near by, or
+     * look the other way */
     int n = decor_perch_count(), x, y;
+
+    if (rnd() % BLENNY_SAND_ODDS == 0) {
+        x = wrap_x(b->x + (rnd() & 1 ? 1 : -1) * rnd_range(12, 30));
+        b->fx = b->x;
+        b->fy = b->y;
+        b->tx = (int16_t)x;
+        b->ty = (int16_t)tank_sand_top(x);
+        b->f = wrap_dx(b->x, x) > 0 ? 1 : -1;
+        b->hop = 1;
+        if (b->fy >= tank_sand_top(b->fx) - 1)
+            sand_track(b->fx, TRACK_SCUFF);     /* pushed off the sand  */
+        return;
+    }
 
     for (int tries = 0; tries < 6 && n; tries++) {
         decor_perch((int)(rnd() % (uint32_t)n), &x, &y);

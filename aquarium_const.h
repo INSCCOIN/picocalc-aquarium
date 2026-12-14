@@ -14,8 +14,8 @@
 #include "platform.h"     /* the PK_ key codes the panel pages use */
 
 /* Shown on the splash panel; the firmware build reads it from this line, so
- * keep it in the form  #define VERSION "V0.02A"  on one line. */
-#define VERSION "V0.02A"
+ * keep it in the form  #define VERSION "V0.03A"  on one line. */
+#define VERSION "V0.03A"
 
 /* ------------------------------------------------------------------ */
 /*  Pixel format: RGB565, as the LCD wants it                           */
@@ -24,7 +24,7 @@
     ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
 
 /* ------------------------------------------------------------------ */
-/*  Geometry. The ocean is six screens wide and two deep; the screen    */
+/*  Geometry. The ocean is six screens wide and three deep; the screen  */
 /*  shows a 320 x 320 window of it. The world wraps round sideways (the */
 /*  right edge joins the left), so there are no walls; it does not wrap */
 /*  up and down: the surface is at the top and the sea floor at the     */
@@ -33,7 +33,7 @@
 #define VIEW_W        320       /* LCD size in pixels                    */
 #define VIEW_H        320
 #define WORLD_W      1920       /* six screens wide                      */
-#define WORLD_H       640       /* two screens deep                      */
+#define WORLD_H       960       /* three screens deep                    */
 #define OBJ_REACH     160       /* the widest thing's half width: things
                                  * this close to the seam are drawn on both
                                  * sides of it                           */
@@ -46,7 +46,7 @@
 #define RUN_BUF_PIXELS (VIEW_W * TILE_LARGE)    /* one row of large tiles */
 
 #define VIEW_START_X  800       /* the view starts over the reef ...     */
-#define VIEW_START_Y  (WORLD_H - VIEW_H)        /* ... at the bottom      */
+#define VIEW_START_Y  (SAND_BASE_Y + 14 - VIEW_H) /* ... looking at the reef */
 #define PAN_PX_PER_TICK 8       /* pan speed while a key is held         */
 
 /* following a fish: the view moves when the fish leaves the middle box */
@@ -95,9 +95,12 @@
 #define WATER_TOP_R   80        /* water colour just under the surface   */
 #define WATER_TOP_G  200
 #define WATER_TOP_B  235
-#define WATER_BOT_R   20        /* water colour at the bottom            */
+#define WATER_BOT_R   20        /* water colour at the reef's depth      */
 #define WATER_BOT_G   85
 #define WATER_BOT_B  165
+#define WATER_DEEP_R   6        /* water colour at the trench floor      */
+#define WATER_DEEP_G  24
+#define WATER_DEEP_B  70
 
 /* waves: two sines along the surface, in pixels up or down, and how often
  * the surface band is redrawn (ticks) */
@@ -123,13 +126,16 @@
 /*  most of their light, leaving a dim blue moonlight. Glowing things   */
 /*  are drawn after that, so they stay bright.                          */
 /* ------------------------------------------------------------------ */
-#define LIGHT_BANDS        32
+#define LIGHT_BANDS        48
 #define LIGHT_BAND_ROWS    (WORLD_H / LIGHT_BANDS)      /* 20             */
 #define LIGHT_SKY_BANDS     1   /* bands of sky above the water: not dimmed
                                  * by depth                              */
-#define DEPTH_R_MIN       170   /* factors at the very bottom, of 256    */
+#define DEPTH_R_MIN       170   /* factors at the reef's depth, of 256   */
 #define DEPTH_G_MIN       200
 #define DEPTH_B_MIN       232
+#define DARK_R             56   /* and at the trench floor: the dark zone */
+#define DARK_G             74
+#define DARK_B            128
 #define NIGHT_R            56   /* the light left at full night          */
 #define NIGHT_G            74
 #define NIGHT_B           140
@@ -169,12 +175,19 @@ static const char *const DAY_NAMES[DAY_LENGTHS] = {
 #define SAND_K1         5       /* dunes along the whole world           */
 #define SAND_K2        80       /* ripples along the whole world         */
 #define SAND_MIN_Y    (SAND_BASE_Y - SAND_A1 - SAND_A2)  /* highest sand */
+#define SAND_SKIN      10       /* rows of sand above the rock under it  */
+
+/* the trench: a gap in the reef shelf that falls to the dark zone. Its
+ * slopes are SLOPE wide, its floor FLOOR_W, and the reef's items are spread
+ * over the rest of the world (layout.c moves them out of it). */
+#define TRENCH_X0     1180      /* where the slope down begins           */
+#define TRENCH_SLOPE   130
+#define TRENCH_FLOOR_W 220
+#define TRENCH_W      (2 * TRENCH_SLOPE + TRENCH_FLOOR_W)
+#define TRENCH_FLOOR_Y 922      /* depth of its floor                    */
+#define TRENCH_MID_X  (TRENCH_X0 + TRENCH_W / 2)
+#define DARK_ZONE_Y    680      /* below this is the dark zone           */
 #define SAND_COL_COUNT  8
-static const uint16_t SAND_COLS[SAND_COL_COUNT] = {
-    PIX(224, 200, 150), PIX(224, 200, 150), PIX(224, 200, 150),
-    PIX(224, 200, 150), PIX(242, 222, 170), PIX(242, 222, 170),
-    PIX(196, 170, 120), PIX(250, 238, 200)
-};
 
 /* ------------------------------------------------------------------ */
 /*  Water current: two slow sines added; the result moves things        */
@@ -361,6 +374,9 @@ static const int16_t WHALE_GAP_MS[WHALE_NOTES] = { 0, 900, 1700, 2700 };
 #define NOTICE_FOLLOW "FOLLOWING: %s"
 #define NOTICE_UNFOLLOW "FREE LOOK"
 #define NOTICE_NOBODY "NOTHING TO FOLLOW"
+#define NOTICE_THEME  "THEME: %s"
+#define NOTICE_WEATHER "WEATHER: %s"
+#define NOTICE_THEMES_SAVED "THEMES SAVED: OCEANTHM.TXT"
 #define NOTICE_LOADED "LOADED FROM THE SD CARD"
 #define NOTICE_NOFILE "NOTHING SAVED ON THE CARD"
 
@@ -415,7 +431,8 @@ static const TextLine SPLASH_LINES[SPLASH_LINE_COUNT] = {
     { "ARROWS: LOOK AROUND",            COL_WHITE  },
     { "F: FEED     SPACE: TAP",         COL_WHITE  },
     { "C: FOLLOW A FISH  X: STOP",      COL_WHITE  },
-    { "N: NEXT TIME OF DAY",            COL_WHITE  },
+    { "N: TIME OF DAY  W: WEATHER",     COL_WHITE  },
+    { "T: THEME  K: SAVE THEMES TO SD", COL_WHITE  },
     { "E: EDIT THE SEA FLOOR",          COL_WHITE  },
     { "F1 LIFE  F2 SOUND",              COL_WHITE  },
     { "F3 SEA FLOOR  F4 WORLD",         COL_WHITE  },
@@ -423,10 +440,9 @@ static const TextLine SPLASH_LINES[SPLASH_LINE_COUNT] = {
     { "ESC: BACK TO THE LOADER",        COL_WHITE  },
     { "",                               COL_WHITE  },
     { "L: LOAD SETTINGS, LAYOUT,",      COL_CYAN   },
-    { "   ART AND LIFE FROM SD",        COL_CYAN   },
+    { "   ART, THEMES AND LIFE FROM SD", COL_CYAN  },
     { "",                               COL_WHITE  },
     { "ANY OTHER KEY TO START",         COL_YELLOW },
-    { "",                               COL_WHITE  },
     { "",                               COL_WHITE  }
 };
 
@@ -440,30 +456,37 @@ enum {
     /* F1: sea life */
     ROW_SARDINE, ROW_CHROMIS, ROW_CLOWN, ROW_BTANG, ROW_YTANG, ROW_ANGEL,
     ROW_BUTTERFLY, ROW_PARROT, ROW_GROUPER, ROW_PUFFER, ROW_SHARK,
+    ROW_LION, ROW_IDOL, ROW_BARRACUDA, ROW_TRIGGER, ROW_LANTERN, ROW_ANGLER,
     ROW_JELLY, ROW_SEAHORSE, ROW_EEL, ROW_TURTLE, ROW_CRAB, ROW_BLENNY,
     ROW_SNAILS, ROW_SHRIMP,
     /* F3: the sea floor */
     ROW_KELP, ROW_SEAGRASS, ROW_FAN, ROW_ANEMONE, ROW_BRAIN, ROW_BRANCH,
-    ROW_ROCKS, ROW_WRECK, ROW_VENTS, ROW_BUBBLES,
+    ROW_ROCKS, ROW_WRECK, ROW_CAVES, ROW_VENTS, ROW_BUBBLES,
     /* F4: the world */
-    ROW_CURRENT, ROW_DAY, ROW_LIFE, ROW_SNOW, ROW_WAVES, ROW_ART, ROW_TILE,
+    ROW_CURRENT, ROW_DAY, ROW_WEATHER, ROW_THEME, ROW_LIFE, ROW_SNOW, ROW_WAVES, ROW_ART, ROW_TILE,
     ROW_CORE2, ROW_STATUS, ROW_BATTERY,
     /* F2: sounds */
     ROW_SND_PLOPS, ROW_SND_SURF, ROW_SND_SWISH, ROW_SND_SNAP, ROW_SND_WHALE,
     ROW_COUNT
 };
 
-#define SARDINE_MAX     32      /* most of each kind of fish             */
-#define CHROMIS_MAX     16
-#define CLOWN_MAX        6
-#define BTANG_MAX        6
-#define YTANG_MAX        6
-#define ANGEL_MAX        4
-#define BUTTERFLY_MAX    6
-#define PARROT_MAX       4
-#define GROUPER_MAX      3
-#define PUFFER_MAX       4
-#define SHARK_MAX        2
+#define SARDINE_MAX     38      /* most of each kind of fish             */
+#define CHROMIS_MAX     20
+#define CLOWN_MAX        7
+#define BTANG_MAX        7
+#define YTANG_MAX        7
+#define ANGEL_MAX        5
+#define BUTTERFLY_MAX    7
+#define PARROT_MAX       5
+#define GROUPER_MAX      4
+#define PUFFER_MAX       5
+#define SHARK_MAX        3
+#define LION_MAX         4
+#define IDOL_MAX         5
+#define BARRACUDA_MAX    4
+#define TRIGGER_MAX      4
+#define LANTERN_MAX     24
+#define ANGLER_MAX       2
 #define JELLY_MAX        4
 #define SEAHORSE_MAX     3
 #define EEL_MAX          2
@@ -478,14 +501,30 @@ enum {
 #define ANEMONE_MAX      6
 #define BRAIN_MAX        8
 #define BRANCH_MAX       8
-#define ROCKS_MAX       10
+#define ROCKS_MAX       13
 #define WRECK_MAX        2
-#define VENTS_MAX        3
+#define VENTS_MAX        4
+#define CAVE_MAX         5
+
+/* the weather: CLEAR always, AUTO changes by itself now and then, or held
+ * at RAIN or STORM */
+#define WEATHER_MODES    4
+enum { WX_CLEAR, WX_AUTO, WX_RAIN, WX_STORM };
+static const char *const WEATHER_NAMES[WEATHER_MODES] = {
+    "CLEAR", "AUTO", "RAIN", "STORM"
+};
+#define THEMES_MAX       8          /* built-in themes and the user's (theme.c) */
+#define THEMES_BUILTIN   5
+#define THEME_NAME_MAX  12
+#define THEME_SETS_MAX   8          /* settings a theme may set             */
+#define THEME_FILE      "OCEANTHM.TXT"
+#define THEME_FILE_MAX  4096
 
 /* how a row's count is shown: a number, OFF or ON, or a name from a list */
 #define SHOW_NUMBER      0
 #define SHOW_ONOFF       1
 #define SHOW_NAMES       2
+#define SHOW_THEME       3          /* a theme's name (theme.c)           */
 
 #define ART_SHAPES            0
 #define ART_SPRITES           1
@@ -514,6 +553,12 @@ static const SettingRow SETTING_ROWS[ROW_COUNT] = {
     { "GROUPER",      GROUPER_MAX,    1,  1,   3,   3, SHOW_NUMBER, 0 },
     { "PUFFERFISH",   PUFFER_MAX,     1,  1,   3,   3, SHOW_NUMBER, 0 },
     { "REEF SHARKS",  SHARK_MAX,      1,  1,   3,   3, SHOW_NUMBER, 0 },
+    { "LIONFISH",     LION_MAX,       1,  2,   3,   3, SHOW_NUMBER, 0 },
+    { "MOORISH IDOLS",IDOL_MAX,       1,  3,   3,   3, SHOW_NUMBER, 0 },
+    { "BARRACUDA",    BARRACUDA_MAX,  1,  2,   3,   3, SHOW_NUMBER, 0 },
+    { "TRIGGERFISH",  TRIGGER_MAX,    1,  2,   3,   3, SHOW_NUMBER, 0 },
+    { "LANTERNFISH",  LANTERN_MAX,    2, 14,   3,   3, SHOW_NUMBER, 0 },
+    { "ANGLERFISH",   ANGLER_MAX,     1,  1,   3,   3, SHOW_NUMBER, 0 },
     { "JELLYFISH",    JELLY_MAX,      1,  3,   3,   3, SHOW_NUMBER, 0 },
     { "SEAHORSES",    SEAHORSE_MAX,   1,  2,   3,   3, SHOW_NUMBER, 0 },
     { "MORAY EELS",   EEL_MAX,        1,  1,   3,   3, SHOW_NUMBER, 0 },
@@ -531,11 +576,14 @@ static const SettingRow SETTING_ROWS[ROW_COUNT] = {
     { "BRANCH CORAL", BRANCH_MAX,     1,  5,   3,   3, SHOW_NUMBER, 0 },
     { "ROCKS",        ROCKS_MAX,      1,  8,   3,   3, SHOW_NUMBER, 0 },
     { "SHIPWRECK",    WRECK_MAX,      1,  1,   3,   3, SHOW_NUMBER, 0 },
+    { "CAVES",        CAVE_MAX,       1,  4,   3,   3, SHOW_NUMBER, 0 },
     { "VENTS",        VENTS_MAX,      1,  2,   2,   2, SHOW_NUMBER, 0 },
     { "BUBBLES",      96,             8, 32,   3,   3, SHOW_NUMBER, 0 },
     /* the world */
     { "CURRENT",       4,  1,  3,   0,   0, SHOW_NUMBER, 0 },
     { "DAY LENGTH",    DAY_LENGTHS - 1, 1, 2, 0, 0, SHOW_NAMES, DAY_NAMES },
+    { "WEATHER",       WEATHER_MODES - 1, 1, 1, 0, 0, SHOW_NAMES, WEATHER_NAMES },
+    { "THEME",         THEMES_MAX - 1, 1, 0, 0, 0, SHOW_THEME, 0 },
     { "LIFE MODE",     1,  1,  0,   0,   0, SHOW_ONOFF, 0 },
     { "MARINE SNOW",  MOTES_MAX, 8, 24, 2,   2, SHOW_NUMBER, 0 },
     { "WAVES",         1,  1,  1,   2,   2, SHOW_ONOFF, 0 },
@@ -560,33 +608,40 @@ static const SettingRow SETTING_ROWS[ROW_COUNT] = {
 /*  markings and a lighter belly. All lengths are pixels; speeds are    */
 /*  1/256 pixel per tick (a tick is TICK_US).                           */
 /* ------------------------------------------------------------------ */
-#define SPECIES_COUNT   11
+#define SPECIES_COUNT   17
 enum { SP_SARDINE, SP_CHROMIS, SP_CLOWN, SP_BTANG, SP_YTANG, SP_ANGEL,
-       SP_BUTTERFLY, SP_PARROT, SP_GROUPER, SP_PUFFER, SP_SHARK };
+       SP_BUTTERFLY, SP_PARROT, SP_GROUPER, SP_PUFFER, SP_SHARK,
+       SP_LION, SP_IDOL, SP_BARRACUDA, SP_TRIGGER, SP_LANTERN, SP_ANGLER };
 #define FISH_MAX   (SARDINE_MAX + CHROMIS_MAX + CLOWN_MAX + BTANG_MAX + \
                     YTANG_MAX + ANGEL_MAX + BUTTERFLY_MAX + PARROT_MAX + \
-                    GROUPER_MAX + PUFFER_MAX + SHARK_MAX)
+                    GROUPER_MAX + PUFFER_MAX + SHARK_MAX + LION_MAX + \
+                    IDOL_MAX + BARRACUDA_MAX + TRIGGER_MAX + LANTERN_MAX + \
+                    ANGLER_MAX)
 static const uint8_t FISH_SLOTS[SPECIES_COUNT] = {
     SARDINE_MAX, CHROMIS_MAX, CLOWN_MAX, BTANG_MAX, YTANG_MAX, ANGEL_MAX,
-    BUTTERFLY_MAX, PARROT_MAX, GROUPER_MAX, PUFFER_MAX, SHARK_MAX
+    BUTTERFLY_MAX, PARROT_MAX, GROUPER_MAX, PUFFER_MAX, SHARK_MAX,
+    LION_MAX, IDOL_MAX, BARRACUDA_MAX, TRIGGER_MAX, LANTERN_MAX, ANGLER_MAX
 };
 static const uint8_t FISH_ROW[SPECIES_COUNT] = {
     ROW_SARDINE, ROW_CHROMIS, ROW_CLOWN, ROW_BTANG, ROW_YTANG, ROW_ANGEL,
-    ROW_BUTTERFLY, ROW_PARROT, ROW_GROUPER, ROW_PUFFER, ROW_SHARK
+    ROW_BUTTERFLY, ROW_PARROT, ROW_GROUPER, ROW_PUFFER, ROW_SHARK,
+    ROW_LION, ROW_IDOL, ROW_BARRACUDA, ROW_TRIGGER, ROW_LANTERN, ROW_ANGLER
 };
 static const char *const SPECIES_NAME[SPECIES_COUNT] = {
     "SARDINE", "CHROMIS", "CLOWNFISH", "BLUE TANG", "YELLOW TANG",
     "ANGELFISH", "BUTTERFLYFISH", "PARROTFISH", "GROUPER", "PUFFERFISH",
-    "REEF SHARK"
+    "REEF SHARK", "LIONFISH", "MOORISH IDOL", "BARRACUDA", "TRIGGERFISH",
+    "LANTERNFISH", "ANGLERFISH"
 };
 
 /* markings, drawn at detail 3 */
 enum { MK_NONE, MK_SARDINE, MK_CHROMIS, MK_CLOWN, MK_BTANG, MK_YTANG,
        MK_ANGEL, MK_FRENCH, MK_BUTTERFLY, MK_PARROT, MK_SPOTS, MK_PUFFER,
-       MK_SHARK };
+       MK_SHARK, MK_LION, MK_IDOL, MK_BARRACUDA, MK_TRIGGER, MK_LANTERN,
+       MK_ANGLER };
 /* tails and top fins */
 enum { TAIL_FAN, TAIL_FORK, TAIL_CRESCENT };
-enum { FIN_LONG, FIN_DORSAL };
+enum { FIN_LONG, FIN_DORSAL, FIN_SPINES, FIN_BANNER };
 
 typedef struct {
     uint8_t rx, ry;             /* body half length and half height        */
@@ -602,6 +657,7 @@ typedef struct {
     int16_t y_min, y_max;       /* depths the centre may have              */
     uint16_t mature_min;        /* life mode: minutes to grow up           */
     uint16_t life_min;          /* and how long it lives, about            */
+    uint8_t deep;               /* 1: lives only in the trench             */
 } SpeciesDef;
 
 static const SpeciesDef SPECIES[SPECIES_COUNT] = {
@@ -637,7 +693,25 @@ static const SpeciesDef SPECIES[SPECIES_COUNT] = {
        40, 140, 350, 585,  60, 900 },
     /* reef shark: long, cruising, others make room */
     { 30, 6, 14, 9,  9, 3, 0,  5, 1, 1,  0, TAIL_CRESCENT, FIN_DORSAL,
-      150, 320, 200, 540, 120, 1800 }
+      150, 320, 200, 540, 120, 1800, 0 },
+    /* lionfish: slow, hangs near the reef, a crown of striped spines */
+    { 9, 6,  5, 5,  10, 5, 0,  3, 2, 2,  0, TAIL_FAN, FIN_SPINES,
+       20, 110, 420, 590,  45, 900, 0 },
+    /* moorish idol: tall, a long white banner trailing from its back */
+    { 7, 8,  4, 4,  9, 7, 0,  2, 2, 2,  0, TAIL_FORK, FIN_BANNER,
+       70, 220, 300, 570,  45, 720, 0 },
+    /* barracuda: long and silver, quick, in the open water */
+    { 22, 3,  7, 5,  3, 2, 0,  4, 1, 1,  0, TAIL_FORK, FIN_LONG,
+      120, 380, 120, 470,  60, 1200, 0 },
+    /* triggerfish: a picasso pattern, round and busy over the sand */
+    { 9, 7,  4, 4,  4, 4, 1,  3, 2, 2,  0, TAIL_FAN, FIN_LONG,
+       70, 230, 340, 585,  45, 900, 0 },
+    /* lanternfish: a small dark school of the deep, lit with dots */
+    { 6, 2,  4, 3,  1, 1, 0,  2, 0, 2,  1, TAIL_FORK, FIN_LONG,
+      100, 280, 700, 870,  30, 360, 1 },
+    /* anglerfish: round and dark, a glowing lure, waits near the floor */
+    { 10, 8,  4, 5,  2, 2, 0,  3, 3, 2,  0, TAIL_FAN, FIN_LONG,
+        0,  70, 820, 900,  90, 1800, 1 }
 };
 
 /* What a fish looks like: colours and markings. A species has one look or
@@ -648,7 +722,8 @@ typedef struct {
 } FishLook;
 
 #define FISH_LOOKS_MAX   2
-static const uint8_t FISH_LOOK_N[SPECIES_COUNT] = { 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1 };
+static const uint8_t FISH_LOOK_N[SPECIES_COUNT] = { 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1,
+                                                   2, 1, 1, 2, 1, 1 };
 static const FishLook FISH_LOOK[SPECIES_COUNT][FISH_LOOKS_MAX] = {
     /* sardine: silver, a dark blue back, a row of dark spots */
     { { MK_SARDINE, PIX(185, 200, 215), PIX(240, 245, 250), PIX(150, 170, 190),
@@ -693,8 +768,34 @@ static const FishLook FISH_LOOK[SPECIES_COUNT][FISH_LOOKS_MAX] = {
         PIX( 95, 105, 115), PIX(245, 245, 245), PIX(235, 235, 235) } },
     /* reef shark: grey above, white below, black fin tips */
     { { MK_SHARK, PIX(115, 130, 145), PIX(228, 232, 236), PIX(100, 112, 126),
-        PIX(100, 112, 126), PIX( 30,  35,  45), PIX( 80,  92, 105) } }
+        PIX(100, 112, 126), PIX( 30,  35,  45), PIX( 80,  92, 105) } },
+    /* lionfish: white with maroon bands, or cream with brown */
+    { { MK_LION, PIX(245, 230, 220), PIX(255, 245, 240), PIX(235, 205, 195),
+        PIX(235, 205, 195), PIX(170,  40,  40), PIX(120,  20,  25) },
+      { MK_LION, PIX(240, 225, 190), PIX(255, 245, 225), PIX(225, 200, 160),
+        PIX(225, 200, 160), PIX(120,  70,  35), PIX( 80,  45,  25) } },
+    /* moorish idol: white with two black bands and a yellow back */
+    { { MK_IDOL, PIX(245, 245, 240), PIX(255, 255, 250), PIX( 30,  30,  30),
+        PIX( 30,  30,  30), PIX( 25,  25,  25), PIX(255, 215,  40) } },
+    /* barracuda: silver, a dark back, dark bars */
+    { { MK_BARRACUDA, PIX(185, 195, 205), PIX(235, 240, 245), PIX(120, 135, 150),
+        PIX(120, 135, 150), PIX( 70,  85, 100), PIX( 40,  45,  55) } },
+    /* triggerfish: picasso (sand with blue and black lines), or a blue one */
+    { { MK_TRIGGER, PIX(225, 210, 175), PIX(245, 240, 220), PIX(190, 170, 130),
+        PIX(190, 170, 130), PIX( 40,  80, 190), PIX( 25,  25,  30) },
+      { MK_TRIGGER, PIX( 70, 110, 200), PIX(140, 175, 235), PIX( 45,  80, 170),
+        PIX( 45,  80, 170), PIX(255, 220,  60), PIX( 20,  25,  45) } },
+    /* lanternfish: dark blue-grey with a silver belly (the dots glow) */
+    { { MK_LANTERN, PIX( 50,  60,  85), PIX(150, 165, 185), PIX( 40,  50,  70),
+        PIX( 40,  50,  70), PIX(120, 255, 240), PIX( 60, 170, 255) } },
+    /* anglerfish: dark brown, pale teeth, a glowing lure */
+    { { MK_ANGLER, PIX( 75,  55,  45), PIX(105,  80,  65), PIX( 60,  45,  38),
+        PIX( 60,  45,  38), PIX(240, 235, 220), PIX(120, 255, 220) } }
 };
+#define COL_LURE_STALK      PIX( 90,  70,  55)
+#define COL_BANNER          PIX(250, 250, 245)
+#define LURE_GLOW_A         PIX(150, 255, 230)
+#define LURE_GLOW_B         PIX( 60, 200, 255)
 #define FISH_PAUSE_BELOW   40   /* a plan slower than this is a stop      */
 #define COL_FISH_EYE        PIX( 10,  10,  25)
 #define COL_FISH_EYE_WHITE  PIX(250, 250, 250)
@@ -733,6 +834,8 @@ static const uint8_t FISH_STAGE_PCT[FISH_STAGES] = { 55, 78, 100 };
 #define FISH_STARTLE_R    260   /* a tap startles fish this close to the
                                  * middle of the view                      */
 #define SHARK_SCARE_R      70   /* fish this close to a shark flee         */
+#define SPLIT_SEE         150   /* a school watches a shark this close     */
+#define SPLIT_R            70   /* and its fish keep this far from it      */
 #define CLOWN_HOME_R       26   /* a clownfish stays this close to home    */
 
 /* pufferfish: puffs up over PUFF_GROW ticks, stays, then goes down */
@@ -748,7 +851,7 @@ static const uint8_t FISH_STAGE_PCT[FISH_STAGES] = { 55, 78, 100 };
 #define FISH_FLIP_MIN      40   /* faces the way it swims above this      */
 #define FISH_SWIM_X         6   /* a place drifts this far sideways       */
 #define FISH_SWIM_Y         5   /* and up and down                        */
-#define SCHOOL_PLACES      32
+#define SCHOOL_PLACES      40
 static const int8_t SCHOOL_OFF[SCHOOL_PLACES][2] = {
     {   0,   0 }, { -12,  -6 }, { -12,   7 }, {  12,  -7 },
     {  12,   6 }, { -26,   1 }, {  26,  -2 }, {   0, -15 },
@@ -757,6 +860,8 @@ static const int8_t SCHOOL_OFF[SCHOOL_PLACES][2] = {
     {   7,  21 }, { -30, -20 }, { -31,  19 }, {  31, -21 },
     {  30,  19 }, { -16,   0 }, {  16,   2 }, {  -3,   4 },
     { -44,   3 }, {  44,  -3 }, { -40, -12 }, {  40,  12 },
+    { -52,  -6 }, {  52,   5 }, { -14,  26 }, {  15, -26 },
+    { -48,  16 }, {  48, -15 }, { -25,  27 }, {  26, -28 },
     { -10, -28 }, {  10,  28 }, { -48,  -1 }, {  48,   1 }
 };
 
@@ -781,7 +886,7 @@ static const int8_t SCHOOL_OFF[SCHOOL_PLACES][2] = {
 #define LIFE_FILE           "OCEAN.LIF"
 #define LIFE_MARK0          'O'
 #define LIFE_MARK1          'L'
-#define LIFE_VERSION          1
+#define LIFE_VERSION          2
 #define SNAIL_EGG_SECS       240    /* a snail lays eggs about this often  */
 #define SNAIL_HATCH_SECS     180    /* and they hatch after this           */
 #define EGGS_MAX               4
@@ -801,28 +906,28 @@ static const int8_t SCHOOL_OFF[SCHOOL_PLACES][2] = {
 /*  settings). Edit mode (E) adds and removes items; S there saves the   */
 /*  list to OCEAN.LAY.                                                   */
 /* ------------------------------------------------------------------ */
-#define LAYOUT_KINDS      9
+#define LAYOUT_KINDS     10
 enum { LK_KELP, LK_SEAGRASS, LK_FAN, LK_ANEMONE, LK_BRAIN, LK_BRANCH,
-       LK_ROCK, LK_WRECK, LK_VENT };
+       LK_ROCK, LK_WRECK, LK_VENT, LK_CAVE };
 static const uint8_t LAYOUT_ROW[LAYOUT_KINDS] = {
     ROW_KELP, ROW_SEAGRASS, ROW_FAN, ROW_ANEMONE, ROW_BRAIN, ROW_BRANCH,
-    ROW_ROCKS, ROW_WRECK, ROW_VENTS
+    ROW_ROCKS, ROW_WRECK, ROW_VENTS, ROW_CAVES
 };
 static const uint8_t LAYOUT_KIND_MAX[LAYOUT_KINDS] = {
     KELP_MAX, SEAGRASS_MAX, FAN_MAX, ANEMONE_MAX, BRAIN_MAX, BRANCH_MAX,
-    ROCKS_MAX, WRECK_MAX, VENTS_MAX
+    ROCKS_MAX, WRECK_MAX, VENTS_MAX, CAVE_MAX
 };
 static const char *const LAYOUT_NAME[LAYOUT_KINDS] = {
     "KELP", "SEAGRASS", "SEA FAN", "ANEMONE", "BRAIN CORAL", "BRANCH CORAL",
-    "ROCK", "SHIPWRECK", "VENT"
+    "ROCK", "SHIPWRECK", "VENT", "CAVE"
 };
 #define LAYOUT_MAX       (KELP_MAX + SEAGRASS_MAX + FAN_MAX + ANEMONE_MAX + \
                           BRAIN_MAX + BRANCH_MAX + ROCKS_MAX + WRECK_MAX + \
-                          VENTS_MAX)
+                          VENTS_MAX + CAVE_MAX)
 #define LAYOUT_FILE      "OCEAN.LAY"
 #define LAYOUT_MARK0     'O'
 #define LAYOUT_MARK1     'Y'
-#define LAYOUT_VERSION    1
+#define LAYOUT_VERSION    2
 #define LAYOUT_VARIANTS   4         /* variants per kind                  */
 
 typedef struct {
@@ -831,7 +936,7 @@ typedef struct {
 } LayoutDef;
 
 /* the layout at the start: kind, variant, layer (0 back, 1 front), x */
-#define DEFAULT_LAYOUT_N  73
+#define DEFAULT_LAYOUT_N  76
 static const LayoutDef DEFAULT_LAYOUT[DEFAULT_LAYOUT_N] = {
     /* kelp: a forest at each end, a few between */
     { LK_KELP, 0, 0,  130 }, { LK_KELP, 1, 1, 1560 }, { LK_KELP, 2, 0,  210 },
@@ -870,7 +975,19 @@ static const LayoutDef DEFAULT_LAYOUT[DEFAULT_LAYOUT_N] = {
     { LK_ROCK, 0, 0,  240 },
     /* the wreck and the vents */
     { LK_WRECK, 0, 0, 1120 }, { LK_WRECK, 1, 0,  400 },
-    { LK_VENT, 0, 0,  690 }, { LK_VENT, 1, 0, 1560 }, { LK_VENT, 0, 0,  250 }
+    { LK_VENT, 0, 0,  690 }, { LK_VENT, 1, 0, 1560 }, { LK_VENT, 0, 0,  250 },
+    /* caves: rock arches the fish shelter under at night */
+    { LK_CAVE, 0, 0,  505 }, { LK_CAVE, 1, 0, 1395 }, { LK_CAVE, 2, 0,  895 }
+};
+
+/* in the trench, listed first: a vent (a hot spring), rocks, a cave */
+#define DEEP_LAYOUT_N  5
+static const LayoutDef DEEP_LAYOUT[DEEP_LAYOUT_N] = {
+    { LK_CAVE, 2, 0, TRENCH_MID_X - 10 },
+    { LK_VENT, 1, 0, TRENCH_MID_X + 40 },
+    { LK_ROCK, 2, 0, TRENCH_MID_X - 70 },
+    { LK_ROCK, 1, 0, TRENCH_MID_X + 95 },
+    { LK_ROCK, 0, 0, TRENCH_X0 + 70 }
 };
 
 /* ------------------------------------------------------------------ */
@@ -977,6 +1094,61 @@ static const DecorPal ROCK_PAL[2] = {
 static const uint16_t ENCRUST_COLS[4] = {
     PIX(240, 120, 160), PIX(250, 200,  80), PIX(130, 210, 170), PIX(200, 120, 230)
 };
+
+/* caves: a rock arch (variants 0, 1) or an overhang open on one side
+ * (2, 3), with a shadowed hollow under it where fish shelter at night */
+static const uint8_t CAVE_HX[LAYOUT_VARIANTS]   = { 40, 54, 44, 58 };
+static const uint8_t CAVE_H[LAYOUT_VARIANTS]    = { 34, 44, 36, 46 };
+static const uint8_t CAVE_IN_HX[LAYOUT_VARIANTS] = { 24, 34, 28, 38 };
+static const uint8_t CAVE_IN_H[LAYOUT_VARIANTS]  = { 21, 28, 23, 30 };
+static const int8_t  CAVE_IN_X[LAYOUT_VARIANTS]  = { 0, 0, 22, 26 };  /* the hollow's middle */
+#define CAVE_SHADOW_TOP     PIX( 18,  28,  40)
+#define CAVE_SHADOW_BOT     PIX( 40,  55,  70)
+#define CAVE_SHELTER_ODDS    2  /* about one fish in this many shelters     */
+#define CAVE_SHELTER_SEE   420  /* and only in a cave this near            */
+
+/* the sand: tracks that fade (sand.c) and puffs of stirred sand */
+#define TRACKS_MAX          96
+#define TRACK_LIFE        1500      /* ticks: fades in three steps          */
+#define GRAINS_MAX          72
+#define GRAIN_LIFE_MIN      40
+#define GRAIN_LIFE_MAX      90
+#define GRAIN_SINK           3      /* added to a grain's fall each tick    */
+#define SAND_PUFF_COL       PIX(222, 208, 170)
+#define CRAB_TRACK_PX        4      /* a crab leaves a print this often     */
+#define BLENNY_SAND_ODDS     3      /* one hop in this many is to the sand  */
+#define TURTLE_FLOOR_ODDS    4      /* one plan in this many: to the floor  */
+#define TURTLE_FLOOR_UP     10      /* its middle this far above the sand   */
+#define TURTLE_PUFF_TICKS   14      /* a puff this often as it brushes      */
+
+/* the weather (weather.c) */
+#define DROPS_MAX           64
+#define DROPS_PER_TICK       4      /* new drops a tick in a full storm     */
+#define DROP_SPEED           3      /* pixels a tick through the sky        */
+#define DIMPLES_MAX         32
+#define DIMPLE_LIFE         14      /* ticks                                */
+#define COL_RAIN            PIX(200, 215, 235)
+#define WX_RAIN_AMOUNT     150      /* how hard it rains (256: a storm)     */
+#define WX_RAIN_DIM         40      /* clouds take this much light (of 256) */
+#define WX_STORM_DIM        70      /* and a storm this much more           */
+#define WX_WAVE_GAIN       360      /* a storm's waves are this much higher */
+#define WX_CURRENT_GAIN    384      /* and its current this much stronger   */
+#define LIGHTNING_ODDS     420      /* about one flash in this many ticks   */
+#define LIGHTNING_TICKS      8
+#define LIGHTNING_FLASH    150
+#define STORM_PUFF_TICKS     8
+#define WX_AUTO_CLEAR_PCT   55      /* AUTO: chances of each weather        */
+#define WX_AUTO_RAIN_PCT    30
+#define WX_AUTO_MIN_S       90      /* and how long it lasts, seconds       */
+#define WX_AUTO_MAX_S      300
+#define SKY_STORM           PIX(105, 115, 130)
+#define MOON_PHASES          8      /* new, crescent, ..., full, ...        */
+#define MOON_START           1      /* the first night's: a crescent        */
+#define MOON_X            1500
+#define MOON_Y               9
+#define MOON_R               5
+#define COL_MOON_DIM        PIX( 70,  75,  90)
+#define SURF_CACHE_W       512      /* widest canvas the surface is kept for */
 
 /* brain coral: a dome with winding grooves */
 static const uint8_t BRAIN_RX[LAYOUT_VARIANTS] = { 20, 14, 26, 17 };
@@ -1294,7 +1466,7 @@ static const DecorPal BLENNY_PAL[3] = {
 #define SETTINGS_FILE       "OCEAN.CFG"
 #define SETTINGS_MARK0      'O'
 #define SETTINGS_MARK1      'C'
-#define SETTINGS_VERSION      1     /* raise it when rows are inserted     */
+#define SETTINGS_VERSION      2     /* raise it when rows are inserted     */
 #define SETTINGS_FILE_MAX   128
 #define SETTINGS_SAVE_TRIES   2
 

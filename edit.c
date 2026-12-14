@@ -52,7 +52,7 @@ static void follow_marker(void)
     int vx, vy, sx = 0, sy = 0;
 
     tank_view(&vx, &vy);
-    int want_y = WORLD_H - VIEW_H;                  /* the sea floor     */
+    int want_y = tank_sand_top(mark_x) + 14 - VIEW_H;  /* the sea floor   */
 
     if (vy < want_y - 4 || vy > want_y + 4)
         vy = want_y;

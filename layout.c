@@ -36,11 +36,25 @@ void layout_refresh(void)
     generation++;
 }
 
+/* the starting layout: the deep items first (so they are among the shown
+ * ones), then the reef, squeezed so that none of it stands in the trench */
 void layout_defaults(void)
 {
+    const int margin = 36;
+    const int avail = WORLD_W - TRENCH_W - 2 * margin;
+
     n_items = 0;
-    for (int i = 0; i < DEFAULT_LAYOUT_N && n_items < LAYOUT_MAX; i++)
-        items[n_items++] = DEFAULT_LAYOUT[i];
+    for (int i = 0; i < DEEP_LAYOUT_N && n_items < LAYOUT_MAX; i++)
+        items[n_items++] = DEEP_LAYOUT[i];
+    for (int i = 0; i < DEFAULT_LAYOUT_N && n_items < LAYOUT_MAX; i++) {
+        LayoutDef it = DEFAULT_LAYOUT[i];
+        int x = it.x * avail / WORLD_W;
+
+        if (x >= TRENCH_X0 - margin)
+            x += TRENCH_W + 2 * margin;
+        it.x = (int16_t)wrap_x(x);
+        items[n_items++] = it;
+    }
     renumber();
 }
 

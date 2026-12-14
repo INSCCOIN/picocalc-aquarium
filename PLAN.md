@@ -118,8 +118,33 @@ Done:
   - `art.c` holds the pixel art and the user's `OCEANART.TXT`;
   - `food.c`, `motes.c`, `light.c`, `layout.c` and `edit.c` hold the rest.
 
+## Deeper water, weather and themes (0.03A)
+
+- **The trench:** the world grew to three screens deep. `tank.c` keeps the
+  sand's top for every column; right of the reef it falls in eased slopes to
+  a floor 922 rows down, with rock in layers under the sand. The light tables
+  go on darkening below the reef down to the dark zone. Layout items are
+  squeezed out of the trench, which has its own rocks, a vent and a cave.
+- **The deep fish** (lanternfish, anglerfish) keep to the trench floor's
+  width and never rest. Their lights are drawn after the tint, like the
+  jellyfish's glow.
+- **Schools and sharks:** each tick, a school looks for the nearest shark to
+  its leader. Each fish's place round the leader is pushed away from the
+  shark's line (up or down by the side it is on, and forward if it is
+  ahead), so the school parts and, once the shark has gone, closes again.
+- **Caves:** a decor kind drawn as an arch or an overhang with a shadowed
+  hollow. At night a fish may take a cave's hollow as its resting place.
+- **Weather** (`weather.c`): rain and storm amounts ease towards what the
+  weather wants. Drops are only made over the view; each leaves a dimple in
+  the surface. The light takes a cloud factor and a lightning flash; the
+  surface's height is worked out once per column per canvas.
+- **Sand** (`sand.c`): rings of tracks (drawn by darkening the sand already
+  there) and of grains of stirred-up sand.
+- **Themes** (`theme.c`): the water rows, sand, rock and sky colours come
+  from the chosen theme; `OCEANTHM.TXT` reads and writes them in the
+  `OCEANART.TXT` style.
+
 Ideas for later:
 
-- Sound on the PC builds.
-- More pixel art.
-- Schools that split round the sharks.
+- Sound on the PC builds (and thunder).
+- More pixel art (the new fish are drawn as shapes).

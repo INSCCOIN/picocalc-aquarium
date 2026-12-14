@@ -70,6 +70,9 @@ add_executable(picocalc-aquarium
     sprite.c
     light.c
     motes.c
+    sand.c
+    weather.c
+    theme.c
     food.c
     layout.c
     critters.c

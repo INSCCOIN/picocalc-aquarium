@@ -42,8 +42,8 @@ static void place(Mote *m, int vx, int vy, int from_top)
 
     if (y0 < SURFACE_Y + 6)
         y0 = SURFACE_Y + 6;
-    if (y1 > SAND_MIN_Y)
-        y1 = SAND_MIN_Y;
+    if (y1 > WORLD_H - 4)
+        y1 = WORLD_H - 4;
     m->x = (int32_t)wrap_x(x) * 256;
     m->y = (int32_t)(from_top ? y0 : rng_range(&rng_state, y0, y1)) * 256;
     m->vy = (int16_t)rng_range(&rng_state, MOTE_SINK_MIN, MOTE_SINK_MAX);
@@ -82,6 +82,15 @@ void motes_view_moved(int view_x, int view_y)
     (void)view_y;               /* the update finds the ones left behind */
 }
 
+/* a mote glows at night if it is one that can, and always in the dark
+ * zone, where more of them glow */
+static int glows(const Mote *m, int y, int night)
+{
+    if (y > DARK_ZONE_Y)
+        return m->glow || (m->ph & 3) == 0;
+    return night && m->glow;
+}
+
 void motes_update(int view_x, int view_y)
 {
     int night = light_is_night();
@@ -116,7 +125,7 @@ void motes_update(int view_x, int view_y)
             mark(m);
             continue;
         }
-        int twinkle = night && m->glow && detail >= 2 && ((t + m->ph) & 15) == 0;
+        int twinkle = glows(m, yi, night) && detail >= 2 && ((t + m->ph) & 15) == 0;
         if (xi != m->kx || yi != m->ky || twinkle) {
             mark(m);
             m->kx = (int16_t)xi;
@@ -128,15 +137,17 @@ void motes_update(int view_x, int view_y)
 
 void motes_compose(Canvas *c, int shift, int glow_pass)
 {
-    int night = light_is_night() && detail >= 2;
+    int night = light_is_night();
     uint32_t t = tank_ticks();
 
+    if (detail < 2)
+        night = 0;
     if (!cv_overlaps(c, c->x, c->y, c->x + c->w, c->y + c->h))
         return;
     for (int i = 0; i < count; i++) {
         const Mote *m = &motes[i];
         int x = m->kx + shift, y = m->ky;
-        int glowing = night && m->glow;
+        int glowing = detail >= 2 && glows(m, y, night);
 
         if (!m->live || glowing != glow_pass)
             continue;

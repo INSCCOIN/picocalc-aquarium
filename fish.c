@@ -25,6 +25,7 @@
 
 #include "aquarium_const.h"
 #include "art.h"
+#include "decor.h"
 #include "fish.h"
 #include "fixmath.h"
 #include "food.h"
@@ -34,6 +35,7 @@
 #include "render.h"
 #include "settings.h"
 #include "sprite.h"
+#include "tank.h"
 #include "world.h"
 
 typedef struct {
@@ -56,6 +58,7 @@ typedef struct {
     uint8_t  look;          /* which of its kind's looks                    */
     uint8_t  hunger;        /* life mode: 0 fed .. 255 starving             */
     uint8_t  secs;          /* life mode: seconds into the minute           */
+    uint8_t  shelter;       /* night: it is making for a cave's hollow      */
     int8_t   f;             /* facing: +1 right, -1 left                    */
     uint8_t  live;
 } Fish;
@@ -78,6 +81,14 @@ static uint32_t ticks;
 static uint16_t breed_secs;
 static uint8_t  hunger_secs;
 static uint8_t  born[SPECIES_COUNT];        /* for the looks of the young  */
+/* a school parting round a shark: where the shark is (split_on: it is near) */
+static uint8_t  split_on[SPECIES_COUNT];
+static int16_t  split_x[SPECIES_COUNT], split_y[SPECIES_COUNT];
+static int8_t   split_f[SPECIES_COUNT];
+
+/* the trench: where the deep kinds keep to */
+#define DEEP_X0  (TRENCH_X0 + TRENCH_SLOPE / 2)
+#define DEEP_X1  (TRENCH_X0 + TRENCH_W - TRENCH_SLOPE / 2)
 static void sprites_forget(void);
 
 /* ===================================================================== */
@@ -168,7 +179,11 @@ static void extent(int sp, int *hx, int *hy)
         tall = d->rx + 4;                   /* puffed, with spines       */
     if (d->tail_kind == TAIL_CRESCENT)
         tail = d->tail_half * 3 / 2 + FISH_WAG_MAX;
+    if (sp == SP_ANGLER)
+        tall += 7;                          /* the lure on its stalk     */
     *hx = d->rx + d->tail_len + FISH_MARGIN + 2;
+    if (d->fin_kind == FIN_BANNER)
+        *hx += 5;                           /* the trailing banner       */
     *hy = (tall > tail ? tall : tail) + FISH_MARGIN;
     if (art_style == ART_PIXEL) {
         for (int ps = 0; ps < PUFF_STAGES; ps += PUFF_STAGES - 1) {
@@ -227,7 +242,7 @@ static void face(Fish *p, int dir)
 
 static int night_rest(int sp)
 {
-    return sp != SP_SHARK && light_is_night();
+    return sp != SP_SHARK && !SPECIES[sp].deep && light_is_night();
 }
 
 /* a new plan: a speed, a depth not far from the present one, a time */
@@ -243,6 +258,17 @@ static void new_plan(Fish *p, int sp, int slot)
                            d->y_min, d->y_max);
     p->timer = (uint16_t)rnd_range(FISH_TIMER_MIN, FISH_TIMER_MAX);
 
+    if (d->deep) {                          /* it keeps to the trench     */
+        int xi = (int)(p->x >> 8);
+
+        if (xi < DEEP_X0 + 20)
+            face(p, 1);
+        else if (xi > DEEP_X1 - 20)
+            face(p, -1);
+        else if (rnd() % FISH_REVERSE_ODDS == 0)
+            start_turn(p);
+        return;
+    }
     if (sp == SP_CLOWN) {
         int ax, ay;
 
@@ -258,7 +284,32 @@ static void new_plan(Fish *p, int sp, int slot)
             return;
         }
     }
+    p->shelter = 0;
     if (night_rest(sp)) {
+        int n = decor_cave_count();
+
+        if (n > 0 && !d->school && sp != SP_CLOWN &&
+            (slot + sp) % CAVE_SHELTER_ODDS == 0) {
+            int cx, cy, chx, ch;
+
+            decor_cave((slot * 3 + sp) % n, &cx, &cy, &chx, &ch);
+            int dx = wrap_dx((int)(p->x >> 8), cx);
+
+            if (iabs(dx) < CAVE_SHELTER_SEE && cy - ch / 2 >= d->y_min) {
+                p->shelter = 1;
+                p->ty = (int16_t)(cy - ch / 2 + rnd_range(-ch / 5, ch / 5));
+                if (iabs(dx) > chx - d->rx - 2) {
+                    face(p, dx);            /* make for the hollow        */
+                    p->tspeed = (int16_t)(d->speed_min + d->speed_max) / 2;
+                } else {
+                    p->tspeed = (int16_t)(d->speed_min / 3);
+                    if (rnd() % 2 == 0)
+                        start_turn(p);      /* drift to and fro inside    */
+                    p->timer = (uint16_t)(p->timer / 2);
+                }
+                return;
+            }
+        }
         p->ty = (int16_t)rnd_range(d->y_max - FISH_NIGHT_BAND, d->y_max);
         p->tspeed = (int16_t)(p->tspeed * FISH_NIGHT_PCT / 100);
         return;
@@ -317,6 +368,12 @@ static void steer_alone(Fish *p, int sp, int slot, int idx)
             new_plan(p, sp, slot);
     }
 
+    if (SPECIES[sp].deep && !p->turn) {
+        int xi = (int)(p->x >> 8);
+
+        if ((xi < DEEP_X0 && p->f < 0) || (xi > DEEP_X1 && p->f > 0))
+            start_turn(p);
+    }
     if (sp != SP_SHARK && food_count() > 0 && !p->flee)
         look_for_food(p, idx);
     else
@@ -363,10 +420,31 @@ static void steer_school(Fish *p, int sp, int slot, uint32_t tick)
     }
     ox += (sin_q8((int)(tick >> 3) + slot * 41) * FISH_SWIM_X) >> 8;
     oy += (sin_q8((int)(tick >> 4) + slot * 23) * FISH_SWIM_Y) >> 8;
+    if (split_on[sp]) {
+        /* the school parts round the shark: each fish's place is pushed
+         * away from the shark's line, up or down by which side it is on,
+         * and out of the way ahead; when the shark has gone the places
+         * come back together */
+        int tx = (int)(ld->x >> 8) + ox, ty = (int)(ld->y >> 8) + oy;
+        int sx = wrap_dx(split_x[sp], tx), sy = ty - split_y[sp];
+        int dist = iabs(sx) + iabs(sy);
+
+        if (dist < SPLIT_R) {
+            int push = SPLIT_R - dist;
+
+            oy += (sy >= 0 ? push : -push) * 3 / 4;
+            if (sx * split_f[sp] > 0)       /* ahead of it: aside, forward */
+                ox += split_f[sp] * push / 3;
+        }
+    }
     dx = wrap_dx((int)(p->x >> 8), (int)(ld->x >> 8) + ox);
 
-    p->ty = (int16_t)clamp((int)(ld->y >> 8) + oy, d->y_min, d->y_max);
+    p->ty = (int16_t)clamp((int)(ld->y >> 8) + oy, d->y_min - 30, d->y_max);
     want = ld->vx + clamp(dx * FISH_PULL, -FISH_PULL_MAX, FISH_PULL_MAX);
+    if (split_on[sp]) {                     /* hurry to the new place     */
+        want += clamp(dx * FISH_PULL, -FISH_PULL_MAX, FISH_PULL_MAX);
+        p->y += clamp((int)(((int32_t)p->ty * 256 - p->y) / 12), -200, 200);
+    }
     if (p->flee) {
         p->flee--;
         want = p->f * FISH_VMAX;
@@ -385,13 +463,17 @@ static void steer_school(Fish *p, int sp, int slot, uint32_t tick)
 /* depth: ease towards the planned depth, then move and flap the tail */
 static void advance(Fish *p, const SpeciesDef *d)
 {
+    int floor_y, low;
+
     int32_t want = clamp((int)((((int32_t)p->ty << 8) - p->y) >> 5),
                          -FISH_VY_MAX, FISH_VY_MAX);
 
     p->vy = (int16_t)(p->vy + clamp((int)want - p->vy, -FISH_VACC, FISH_VACC));
     p->x = wrap_x256(p->x + p->vx);
     p->y += p->vy;
-    p->y = (int32_t)clamp((int)(p->y >> 8), d->y_min - 30, d->y_max) * 256 +
+    floor_y = tank_sand_top((int)(p->x >> 8)) - d->ry - 3;
+    low = p->shelter || d->y_max > floor_y ? floor_y : d->y_max;
+    p->y = (int32_t)clamp((int)(p->y >> 8), d->y_min - 30, low) * 256 +
            (int32_t)(p->y & 255);
     p->tail = (uint8_t)(p->tail + FISH_TAIL_BASE + (iabs(p->vx) >> FISH_TAIL_SHIFT));
 }
@@ -403,7 +485,8 @@ static void place_anywhere(Fish *p, int sp)
 {
     const SpeciesDef *d = &SPECIES[sp];
 
-    p->x = (int32_t)rnd_range(0, WORLD_W - 1) * 256;
+    p->x = (int32_t)(d->deep ? rnd_range(DEEP_X0, DEEP_X1)
+                             : rnd_range(0, WORLD_W - 1)) * 256;
     p->y = (int32_t)rnd_range(d->y_min, d->y_max) * 256;
     p->f = (rnd() & 1) ? 1 : -1;
     p->tspeed = (int16_t)rnd_range(d->speed_min, d->speed_max);
@@ -439,6 +522,7 @@ static void spawn(Fish *p, int sp, int slot)
     p->turn = 0;
     p->flee = 0;
     p->seeking = 0;
+    p->shelter = 0;
     p->puff_t = 0;
     p->tail = (uint8_t)rnd();
     p->look = (uint8_t)(slot % FISH_LOOK_N[sp]);
@@ -558,6 +642,37 @@ void fish_startle(int x, int y, int radius)
     }
 }
 
+/* each tick: is a shark going through a school? the nearest one to its
+ * leader, within SPLIT_SEE */
+static void school_watch(void)
+{
+    for (int sp = 0; sp < SPECIES_COUNT; sp++) {
+        int best = SPLIT_SEE;
+
+        split_on[sp] = 0;
+        if (!SPECIES[sp].school || SPECIES[sp].deep || !lead_live[sp])
+            continue;
+        int lx = (int)(lead[sp].x >> 8), ly = (int)(lead[sp].y >> 8);
+
+        for (int i = 0; i < FISH_SLOTS[SP_SHARK]; i++) {
+            const Fish *s = &fishes[first[SP_SHARK] + i];
+
+            if (!s->live)
+                continue;
+            int sx = (int)(s->x >> 8), sy = (int)(s->y >> 8);
+            int dd = iabs(wrap_dx(lx, sx)) + iabs(sy - ly);
+
+            if (dd < best) {
+                best = dd;
+                split_on[sp] = 1;
+                split_x[sp] = (int16_t)sx;
+                split_y[sp] = (int16_t)sy;
+                split_f[sp] = s->f;
+            }
+        }
+    }
+}
+
 static void shark_patrol(void)
 {
     for (int i = 0; i < FISH_SLOTS[SP_SHARK]; i++) {
@@ -567,10 +682,9 @@ static void shark_patrol(void)
             continue;
         int sx = (int)(s->x >> 8), sy = (int)(s->y >> 8);
 
-        for (int sp = 0; sp < SP_SHARK; sp++) {
-            if (SPECIES[sp].school && lead_live[sp] &&
-                near(&lead[sp], sx, sy, SHARK_SCARE_R) && !lead[sp].flee)
-                scare(&lead[sp], sp, sx, sy);
+        for (int sp = 0; sp < SPECIES_COUNT; sp++) {
+            if (sp == SP_SHARK || SPECIES[sp].deep || SPECIES[sp].school)
+                continue;                   /* schools part instead      */
             for (int k = 0; k < FISH_SLOTS[sp]; k++) {
                 Fish *p = &fishes[first[sp] + k];
 
@@ -600,6 +714,7 @@ void fish_update(uint32_t tick)
     }
     if (tick % 15 == 0)
         shark_patrol();
+    school_watch();
 
     for (int sp = 0; sp < SPECIES_COUNT; sp++) {
         for (int i = 0; i < FISH_SLOTS[sp]; i++) {
@@ -622,6 +737,9 @@ void fish_update(uint32_t tick)
 
             xi = (int)(p->x >> 8);
             yi = (int)(p->y >> 8);
+            if ((sp == SP_ANGLER && (tick & 15) == 0) ||
+                (sp == SP_LANTERN && (tick & 31) == 0))
+                mark_fish(sp, xi, yi);      /* the lights pulse           */
             frame = frame_of(p, sp);
             stage = stage_of(p, sp);
             pf = puff_stage(p);
@@ -892,6 +1010,70 @@ static void draw_dorsal(Canvas *c, const Pose *ps, const SpeciesDef *d,
     }
 }
 
+/* a lionfish: a crown of tall striped spines on top, and wide striped
+ * pectoral fans spread down and back */
+static void draw_spines(Canvas *c, const Pose *ps, const SpeciesDef *d,
+                        const FishLook *lk, int det)
+{
+    for (int u = d->rx / 2; u >= -d->rx + 1; u -= 2) {  /* tall at the front */
+        int h = body_h(d, u);
+        int fh = d->fin_top * (u + d->rx + 2) / (d->rx * 3 / 2 + 2);
+        int lean = 0;
+
+        for (int v = 0; v < fh; v++) {
+            if (v > 2 && (v & 3) == 0)
+                lean++;                     /* the spines lean back       */
+            strip(c, ps, u - lean, -h - v - 1, -h - v - 1,
+                  det >= 3 && ((v >> 1) & 1) ? lk->mark1 : lk->fin);
+        }
+    }
+    for (int u = -d->rx / 2; u >= -d->rx + 1; u--) {   /* a low back fin */
+        int h = body_h(d, u);
+        strip(c, ps, u, h, h + 2, lk->fin);
+    }
+}
+
+/* and its wide pectoral fans, spread down and back over the body */
+static void draw_fans(Canvas *c, const Pose *ps, const SpeciesDef *d,
+                      const FishLook *lk, int det)
+{
+    int u0 = d->rx / 3, v0 = body_h(d, u0) / 3;
+
+    for (int k = 0; k < 5; k++) {           /* ray by ray                 */
+        int len = d->fin_bottom + 5 - k / 2;
+
+        for (int j = 0; j < len; j++)
+            strip(c, ps, u0 - j * (k + 1) / 4, v0 + j * (5 - k) / 4,
+                  v0 + j * (5 - k) / 4,
+                  det >= 3 && ((j >> 1) & 1) ? lk->mark1 : lk->fin);
+    }
+}
+
+/* a moorish idol: a tall fin rising from the front of the back that
+ * sweeps up and away into a long trailing banner, and a deep fin below */
+static void draw_banner(Canvas *c, const Pose *ps, const SpeciesDef *d,
+                        const FishLook *lk)
+{
+    int top = d->ry + d->fin_top;
+
+    for (int u = d->rx / 3; u >= -d->rx - d->tail_len - 4; u--) {
+        int h = u > -d->rx ? body_h(d, u) : 0;
+        int n = d->rx / 3 - u;              /* 0 at the front            */
+        int vtop = -top + n / 3;            /* the banner tip goes back  */
+
+        if (u > -d->rx / 3)
+            strip(c, ps, u, vtop, -h, lk->fin);
+        else
+            strip(c, ps, u, vtop, vtop + (u > -d->rx ? 1 : 0), COL_BANNER);
+    }
+    for (int u = d->rx / 4; u >= -d->rx + 1; u--) {
+        int h = body_h(d, u);
+        int fh = d->fin_bottom * (d->rx + u) / (d->rx + d->rx / 4);
+
+        strip(c, ps, u, h, h + fh, lk->fin);
+    }
+}
+
 static void draw_tail(Canvas *c, const Pose *ps, const SpeciesDef *d,
                       const FishLook *lk, int wag)
 {
@@ -1011,6 +1193,60 @@ static void draw_marks(Canvas *c, const Pose *ps, const SpeciesDef *d,
             strip(c, ps, u, -1, 2, lk->mark2);          /* gill slits  */
         }
         break;
+    case MK_LION:                                       /* bold bands  */
+        for (int u = rx - 3; u > -rx + 1; u -= 3) {
+            int h = body_h(d, u);
+            strip(c, ps, u, -h, h, (u / 3) & 1 ? lk->mark1 : lk->mark2);
+        }
+        draw_fans(c, ps, d, lk, 3);
+        break;
+    case MK_IDOL: {                                     /* two black bands, a yellow saddle, a snout */
+        int ua = rx - d->eye_back;
+        for (int k = -1; k <= 1; k++)
+            strip(c, ps, ua + k, -body_h(d, ua + k), body_h(d, ua + k), lk->mark1);
+        for (int u = -rx / 3; u >= -rx / 3 - 2; u--)
+            strip(c, ps, u, -body_h(d, u), body_h(d, u), lk->mark1);
+        for (int u = -rx / 3 - 3; u >= -rx + 1; u--)
+            strip(c, ps, u, -body_h(d, u), -body_h(d, u) / 3, lk->mark2);
+        strip(c, ps, rx + 1, 1, 2, lk->mark2);
+        strip(c, ps, rx + 2, 2, 2, lk->mark2);
+        break;
+    }
+    case MK_BARRACUDA:                                  /* dark back, slanted bars, a jaw */
+        for (int u = -rx + 1; u <= rx - 1; u++) {
+            int h = body_h(d, u);
+            strip(c, ps, u, -h, -h, lk->mark1);
+        }
+        for (int u = rx / 2; u > -rx + 3; u -= 4)
+            strip(c, ps, u, -body_h(d, u) + 1, -body_h(d, u) + 1, lk->mark2);
+        strip(c, ps, rx + 1, 0, 1, lk->body);
+        strip(c, ps, rx + 2, 1, 1, lk->body);
+        break;
+    case MK_TRIGGER: {                                  /* picasso lines */
+        int ue = rx - d->eye_back;
+        for (int u = ue - 1; u >= -rx / 2; u--) {
+            int v = (ue - u) / 3;
+            strip(c, ps, u, v, v, lk->mark1);
+            strip(c, ps, u, v + 2, v + 2, lk->mark2);
+        }
+        for (int u = -rx / 4; u >= -rx / 4 - 1; u--)
+            strip(c, ps, u, -body_h(d, u), body_h(d, u) / 2, lk->mark2);
+        strip(c, ps, rx, 0, 0, lk->mark1);              /* blue lips   */
+        break;
+    }
+    case MK_LANTERN:                                    /* a row of photophores */
+        for (int u = rx - 2; u > -rx + 1; u -= 2)
+            strip(c, ps, u, body_h(d, u) - 1, body_h(d, u) - 1, lk->mark2);
+        break;
+    case MK_ANGLER: {                                   /* a big jaw of teeth and the stalk */
+        for (int u = rx - 4; u <= rx; u++)
+            strip(c, ps, u, 1 + ((u & 1) ? 0 : 1), 1 + ((u & 1) ? 0 : 1), lk->mark1);
+        strip(c, ps, rx - 1, 0, 0, PIX(20, 12, 10));
+        strip(c, ps, rx, 0, 0, PIX(20, 12, 10));
+        for (int k = 0; k < 6; k++)                     /* the stalk   */
+            strip(c, ps, rx - 3 + (k * 5) / 6, -d->ry - k, -d->ry - k, COL_LURE_STALK);
+        break;
+    }
     default:
         break;
     }
@@ -1039,6 +1275,10 @@ static void draw_fish_shape(Canvas *c, const Pose *pp, int sp, int look,
     if (det >= 2) {
         if (d.fin_kind == FIN_DORSAL) {
             draw_dorsal(c, &ps, &d, lk, det);
+        } else if (d.fin_kind == FIN_SPINES) {
+            draw_spines(c, &ps, &d, lk, det);
+        } else if (d.fin_kind == FIN_BANNER) {
+            draw_banner(c, &ps, &d, lk);
         } else {
             draw_fin(c, &ps, &d, -1, d.fin_top, lk->fin);
             draw_fin(c, &ps, &d, 1, d.fin_bottom, lk->fin);
@@ -1149,6 +1389,51 @@ static void draw_fish(Canvas *c, const Fish *p, int sp, int shift)
         }
     }
     draw_fish_shape(c, &ps, sp, look, wag_i, pct, puff);
+}
+
+/* the lights of the deep, drawn after the light of the depth so the dark
+ * does not dim them: the lanternfish's dots and the angler's lure */
+void fish_compose_glow(Canvas *c, int shift)
+{
+    for (int sp = SP_LANTERN; sp <= SP_ANGLER; sp++) {
+        int det = details[sp];
+        const SpeciesDef *d = &SPECIES[sp];
+
+        if (det < 2)
+            continue;
+        for (int i = 0; i < FISH_SLOTS[sp]; i++) {
+            const Fish *p = &fishes[first[sp] + i];
+            int pct;
+            SpeciesDef sd;
+            Pose ps;
+
+            if (!p->live)
+                continue;
+            ps.cx = p->kx + shift;
+            ps.cy = p->ky;
+            ps.f = p->f;
+            ps.s = squash_of(p);
+            if (!cv_overlaps(c, ps.cx - d->rx - 4, ps.cy - d->ry - 10,
+                             ps.cx + d->rx + 4, ps.cy + d->ry + 4))
+                continue;
+            pct = FISH_STAGE_PCT[p->kstage];
+            scaled(sp, pct, &sd);
+            if (sp == SP_LANTERN) {
+                for (int u = sd.rx - 2; u > -sd.rx + 1; u -= 2)
+                    strip(c, &ps, u, body_h(&sd, u) - 1, body_h(&sd, u) - 1,
+                          ((u + (int)(ticks >> 5)) & 2) ? LURE_GLOW_A : LURE_GLOW_B);
+            } else {
+                int lu = sd.rx + 2, lv = -sd.ry - 6;
+                uint16_t col = (ticks >> 4) & 1 ? LURE_GLOW_A : LURE_GLOW_B;
+
+                strip(c, &ps, lu, lv - 1, lv + 1, col);
+                strip(c, &ps, lu - 1, lv, lv, col);
+                strip(c, &ps, lu + 1, lv, lv, col);
+                if (det >= 3 && ((ticks >> 4) & 1))
+                    strip(c, &ps, lu, lv, lv, PIX(255, 255, 255));
+            }
+        }
+    }
 }
 
 void fish_compose(Canvas *c, int shift)

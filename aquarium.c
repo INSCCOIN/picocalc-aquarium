@@ -80,6 +80,8 @@
 #include "snapshot.h"
 #include "sound.h"
 #include "tank.h"
+#include "theme.h"
+#include "weather.h"
 
 /* ===================================================================== */
 /*  Forward declarations (so main() can sit at the top)                   */
@@ -220,6 +222,7 @@ static void load_from_card(void)
     got |= settings_load_ok();
     got |= layout_load();
     got |= art_load_user() > 0;
+    got |= theme_load_user() > 0;
     tank_layout_changed();
     tank_apply_settings();
     got |= life_load();
@@ -403,6 +406,25 @@ static void handle_key(int code, int down)
     case 'E':
         let_go();
         edit_open();
+        return;
+    case 't':
+    case 'T':
+        settings_set_count(ROW_THEME, (settings_count(ROW_THEME) + 1) % theme_count());
+        tank_apply_settings();
+        snprintf(notice_text, sizeof notice_text, NOTICE_THEME,
+                 theme_name(settings_count(ROW_THEME)));
+        show_notice(notice_text, NOTICE_MS);
+        return;
+    case 'w':
+    case 'W':
+        weather_next();
+        snprintf(notice_text, sizeof notice_text, NOTICE_WEATHER, weather_name());
+        show_notice(notice_text, NOTICE_MS);
+        return;
+    case 'k':
+    case 'K':
+        sound_hush();                   /* the SD write takes a while      */
+        show_notice(theme_save() ? NOTICE_THEMES_SAVED : NOTICE_NOCARD, NOTICE_MS);
         return;
     }
 

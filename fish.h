@@ -22,6 +22,7 @@ void fish_reseed(uint32_t seed);
 void fish_apply_settings(void);             /* call after any setting changed */
 void fish_update(uint32_t tick);            /* one tick of swimming           */
 void fish_compose(Canvas *c, int shift);
+void fish_compose_glow(Canvas *c, int shift);  /* after the light tint */
 
 void fish_food_dropped(void);
 void fish_startle(int x, int y, int radius);

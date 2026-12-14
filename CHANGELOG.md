@@ -6,6 +6,52 @@ the version here matches the `VERSION` define in `aquarium_const.h`.
 
 ## [Unreleased]
 
+## [0.03A] - 2026-12-14
+
+Deeper water, weather, themes and new fish.
+
+### Added
+- The ocean is three screens deep (1920 x 960). Right of the reef a trench
+  falls down rock walls to a dark zone, where only things that glow are
+  bright.
+- Six new fish:
+  - lionfish, with a crown of striped spines and wide fans;
+  - moorish idols, with a long trailing banner;
+  - barracudas in the open water;
+  - triggerfish, picasso-patterned or blue;
+  - lanternfish, a school in the trench with rows of lights;
+  - anglerfish near the trench floor, with a pulsing lure.
+- Schools part round a passing shark, each fish moving out of its path, and
+  close up again behind it, instead of every fish fleeing on its own.
+- Weather (`W`, and the **Weather** row on `F4`): clear, rain, storm, or auto
+  (the default, which changes by itself every few minutes).
+  - Rain falls through the sky, dimples the surface and dims the light.
+  - A storm brings bigger and quicker waves, a stronger current, lightning,
+    and sand stirred up from the floor.
+- The moon goes through its phases, one a night, from new to full and back.
+- Themes (`T`, and the **Theme** row on `F4`): the colours of the water, sand,
+  rock and sky. Ocean, Tropical, Kelp Forest, Arctic and Twilight are built
+  in. `K` writes them all to `OCEANTHM.TXT`; up to three of your own are read
+  from it with `L`. A theme may also set any setting by name (`KELP=14`).
+- Sand that changes:
+  - hermit crabs leave footprints and blennies a scuff where they land, and
+    these fade over about a minute;
+  - blennies sometimes hop down onto the sand;
+  - sea turtles sometimes glide down and brush the floor in puffs of sand.
+- Caves: rock arches and overhangs on the floor (a new **Caves** row on `F3`,
+  and a **Cave** kind in edit mode). At night about half of the reef fish
+  rest in the nearest cave's hollow.
+
+### Changed
+- Each existing kind of fish can have about 20% more at once (for example 38
+  sardines, 20 chromis, 7 clownfish). With the new kinds there can be up to
+  151 fish.
+- Fish never swim into the sand or the rock.
+- The rock and vent maximums are higher, to make room for the trench's own
+  rocks and vent.
+- Settings and layouts saved by 0.02A are not read (their format changed);
+  the defaults are used instead.
+
 ## [0.02A] - 2026-12-14
 
 The aquarium becomes an ocean.

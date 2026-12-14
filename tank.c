@@ -24,6 +24,9 @@
 #include "jellies.h"
 #include "light.h"
 #include "motes.h"
+#include "sand.h"
+#include "theme.h"
+#include "weather.h"
 #include "platform.h"
 #include "plants.h"
 #include "render.h"
@@ -62,7 +65,7 @@ static uint32_t tick_count;
 static uint32_t rng_state = 1;
 
 static uint16_t water_row[WORLD_H];     /* water colour of each world row   */
-static uint8_t  sand_off[WORLD_W];      /* sand top, rows below SAND_MIN_Y  */
+static int16_t  sand_y[WORLD_W];        /* the sand's top in each column    */
 
 /* ===================================================================== */
 /*  Small helpers                                                         */
@@ -74,7 +77,7 @@ static uint32_t rnd(void)
 
 static int sand_top(int wx)
 {
-    return SAND_MIN_Y + sand_off[wrap_x(wx)];
+    return sand_y[wrap_x(wx)];
 }
 
 /* sideways push of the water at a world point, 1/256 pixel per tick; the
@@ -87,7 +90,7 @@ static int current_at(int wx, int wy)
              wy / CUR_Y_DIV2;
     int c = (sin_q8(p1) * CUR_AMP1 + sin_q8(p2) * CUR_AMP2) >> 8;
 
-    return (c * current_scale) >> 8;
+    return (c * current_scale * weather_current_gain()) >> 16;
 }
 
 int tank_current_at(int wx, int wy)
@@ -115,8 +118,11 @@ static int surface_at(int wx)
     if (waves_on <= 0)
         return y;
     wx = wrap_x(wx);
-    y += (sin_q8(wx * WAVE_K1 * 256 / WORLD_W + (int)(wave_t * WAVE_T1)) * WAVE_AMP1 +
-          sin_q8(wx * WAVE_K2 * 256 / WORLD_W - (int)(wave_t * WAVE_T2)) * WAVE_AMP2) >> 8;
+    y += ((sin_q8(wx * WAVE_K1 * 256 / WORLD_W + (int)(wave_t * WAVE_T1)) * WAVE_AMP1 +
+           sin_q8(wx * WAVE_K2 * 256 / WORLD_W - (int)(wave_t * WAVE_T2)) * WAVE_AMP2) >> 8)
+         * weather_wave_gain() / 256;
+    if (waves_detail >= 2)
+        y += weather_surface_dy(wx);
     if (waves_detail >= 2) {
         for (int i = 0; i < RIPPLES_MAX; i++) {
             const Ripple *r = &ripples[i];
@@ -158,7 +164,7 @@ static void update_surface(void)
     if (waves_on <= 0)
         return;
     if (tick_count % WAVE_RATE == 0) {
-        wave_t++;
+        wave_t += (uint32_t)weather_wave_steps();
         for (int i = 0; i < RIPPLES_MAX; i++)
             if (ripples[i].age < RIPPLE_LIFE)
                 ripples[i].age = (uint8_t)(ripples[i].age + WAVE_RATE);
@@ -268,26 +274,58 @@ static int lerp_channel(int a, int b, int t)    /* t is 0..255 */
     return a + (b - a) * t / 255;
 }
 
+/* the water's colour row by row, from the theme */
+static void make_water(void)
+{
+    int tr, tg, tb, br, bg, bb, dr, dg, db;
+
+    theme_water(0, &tr, &tg, &tb);
+    theme_water(1, &br, &bg, &bb);
+    theme_water(2, &dr, &dg, &db);
+    for (int y = 0; y < WORLD_H; y++) {
+        if (y <= SAND_BASE_Y) {
+            int t = clamp((y - SURFACE_Y) * 255 / (SAND_BASE_Y - SURFACE_Y), 0, 255);
+
+            water_row[y] = PIX(lerp_channel(tr, br, t), lerp_channel(tg, bg, t),
+                               lerp_channel(tb, bb, t));
+        } else {
+            int t = clamp((y - SAND_BASE_Y) * 255 / (TRENCH_FLOOR_Y - SAND_BASE_Y), 0, 255);
+
+            water_row[y] = PIX(lerp_channel(br, dr, t), lerp_channel(bg, dg, t),
+                               lerp_channel(bb, db, t));
+        }
+    }
+}
+
 void tank_init(uint32_t seed)
 {
     tank_reseed(seed);
-
-    for (int y = 0; y < WORLD_H; y++) {
-        int t = clamp((y - SURFACE_Y) * 255 / (WORLD_H - 1 - SURFACE_Y), 0, 255);
-
-        water_row[y] = PIX(lerp_channel(WATER_TOP_R, WATER_BOT_R, t),
-                           lerp_channel(WATER_TOP_G, WATER_BOT_G, t),
-                           lerp_channel(WATER_TOP_B, WATER_BOT_B, t));
-    }
+    make_water();
 
     for (int x = 0; x < WORLD_W; x++) {
         int dune   = sin_q8(x * SAND_K1 * 256 / WORLD_W) * SAND_A1;
         int ripple = sin_q8(x * SAND_K2 * 256 / WORLD_W) * SAND_A2;
-        int off = (dune + ripple) >> 8;
-        sand_off[x] = (uint8_t)clamp(off + SAND_A1 + SAND_A2, 0, 255);
+        int y = SAND_BASE_Y + ((dune + ripple) >> 8);
+        int u = x - TRENCH_X0;
+
+        if (u > 0 && u < TRENCH_W) {    /* the trench: slopes and a floor */
+            int f;                       /* 0 on the shelf, 256 on the floor */
+
+            if (u < TRENCH_SLOPE)
+                f = (sin_q8(u * 128 / TRENCH_SLOPE - 64) + 256) / 2;
+            else if (u >= TRENCH_W - TRENCH_SLOPE)
+                f = (sin_q8((TRENCH_W - u) * 128 / TRENCH_SLOPE - 64) + 256) / 2;
+            else
+                f = 256;
+            int bumps = (sin_q8(x * 3) * 3 + sin_q8(x * 11 + 40) * 2) >> 8;
+
+            y += (TRENCH_FLOOR_Y - SAND_BASE_Y) * f / 256 + bumps * f / 256;
+        }
+        sand_y[x] = (int16_t)clamp(y, SAND_MIN_Y, WORLD_H - 4);
     }
     for (int i = 0; i < RIPPLES_MAX; i++)
         ripples[i].age = RIPPLE_LIFE;
+    sand_reset();
 
     place_view(VIEW_START_X, VIEW_START_Y);
     tank_apply_settings();
@@ -317,6 +355,12 @@ static void mark_bubble(const Bubble *b)
 
 void tank_apply_settings(void)
 {
+    if (theme_apply()) {                /* new colours: everything anew    */
+        make_water();
+        sand_set_colour(theme_sand(0));
+        light_theme_changed();
+        rd_dirty_all();
+    }
     int bd = settings_detail(ROW_BUBBLES);
     int cs = settings_count(ROW_CURRENT);
     int won = settings_count(ROW_WAVES), wd = settings_detail(ROW_WAVES);
@@ -345,6 +389,7 @@ void tank_apply_settings(void)
     jellies_apply_settings();
     critters_apply_settings();
     motes_apply_settings();
+    weather_apply_settings();
     light_apply_settings();
 }
 
@@ -475,6 +520,8 @@ void tank_update(int pan_x, int pan_y)
     jellies_update();
     critters_update(tick_count);
     motes_update(view_x, view_y);
+    weather_update(tick_count, view_x, view_y);
+    sand_update();
 
     for (int i = 0; i < BUBBLES_MAX; i++)
         if (bubbles[i].live)
@@ -501,7 +548,7 @@ static uint16_t sand_colour(int wx, int y)
     h ^= h >> 15;
     h *= 0x2C1B3C6Du;
     h ^= h >> 12;
-    return SAND_COLS[(h >> 8) & (SAND_COL_COUNT - 1)];
+    return theme_sand((int)(h >> 8));
 }
 
 static uint32_t hash2(int a, int b)
@@ -518,6 +565,8 @@ static void draw_background(Canvas *c)
 {
     uint16_t sky = light_sky_col();
     int glints = waves_on > 0 && waves_detail >= 2;
+    static int16_t surf[SURF_CACHE_W];  /* the surface of each column     */
+    int surf_made = 0;
 
     for (int y = c->y; y < c->y + c->h; y++) {
         uint16_t *row = c->px + (y - c->y) * c->w;
@@ -527,9 +576,14 @@ static void draw_background(Canvas *c)
             continue;
         }
         if (y <= SURF_BAND_BOT) {           /* the waves: column by column */
+            if (!surf_made) {
+                for (int i = 0; i < c->w && i < SURF_CACHE_W; i++)
+                    surf[i] = (int16_t)surface_at(c->x + i);
+                surf_made = 1;
+            }
             for (int i = 0; i < c->w; i++) {
                 int wx = c->x + i;
-                int s = surface_at(wx);
+                int s = i < SURF_CACHE_W ? surf[i] : surface_at(wx);
                 uint16_t col;
 
                 if (y < s)
@@ -552,9 +606,57 @@ static void draw_background(Canvas *c)
         }
         for (int i = 0; i < c->w; i++) {
             int wx = wrap_x(c->x + i);
-            row[i] = (y >= SAND_MIN_Y + sand_off[wx]) ? sand_colour(wx, y) : water;
+            int d = y - sand_y[wx];
+
+            if (d < 0)
+                row[i] = water;
+            else if (d < SAND_SKIN)
+                row[i] = sand_colour(wx, y);
+            else                        /* rock under the sand, in layers */
+                row[i] = theme_rock((y + (sin_q8(wx * 2) >> 6)) / 6 +
+                                    (hash2(wx >> 1, y) & 7 ? 0 : 1));
         }
     }
+}
+
+/* the moon in its phase: the lit disc, then the dark part of it as a disc
+ * of sky colour slid across (from the left as it waxes, to the right as it
+ * wanes); a new moon is only a faint ring */
+static void draw_moon(Canvas *c, int x, int y, int ph)
+{
+    int r = MOON_R, half = MOON_PHASES / 2;
+    uint16_t sky = light_sky_col();
+
+    if (!cv_overlaps(c, x - r - 1, y - r - 1, x + r + 1, y + r + 1))
+        return;
+    if (ph == 0) {
+        for (int a = 0; a < 256; a += 16)
+            cv_pixel(c, x + sin_q8(a + 64) * r / 256, y + sin_q8(a) * r / 256, COL_MOON_DIM);
+        return;
+    }
+    cv_ellipse(c, x, y, r, r, COL_MOON);
+    if (ph == half)
+        return;
+    int off = 2 * r * (ph < half ? ph : MOON_PHASES - ph) / half + 1;
+
+    for (int dy = -r; dy <= r; dy++) {      /* the shadow, row by row      */
+        int w = 0;
+
+        while ((w + 1) * (w + 1) + dy * dy <= r * r + r)
+            w++;
+        int sx = ph < half ? x - off : x + off;
+
+        for (int dx = -w; dx <= w; dx++) {
+            int px = sx + dx;
+
+            if (iabs(px - x) <= w)          /* only over the moon's disc   */
+                cv_pixel(c, px, y + dy, sky);
+        }
+    }
+    if (ph != half)                         /* the moon's dark edge, faint */
+        for (int a = 0; a < 256; a += 32)
+            if ((ph < half) == (sin_q8(a + 64) < 0))
+                cv_pixel(c, x + sin_q8(a + 64) * r / 256, y + sin_q8(a) * r / 256, COL_MOON_DIM);
 }
 
 /* the sun by day, the moon and stars by night, in the strip of sky */
@@ -570,8 +672,7 @@ static void draw_sky(Canvas *c, int shift)
 
             cv_pixel(c, sx, sy, COL_STAR);
         }
-        cv_ellipse(c, 1500 + shift, 9, 5, 5, COL_MOON);
-        cv_ellipse(c, 1502 + shift, 8, 4, 4, light_sky_col());
+        draw_moon(c, MOON_X + shift, MOON_Y, light_moon_phase());
     } else {
         cv_ellipse(c, 420 + shift, 10, 6, 6, COL_YELLOW);
     }
@@ -622,7 +723,9 @@ void tank_compose(Canvas *c)
         shifts[n++] = WORLD_W;
 
     draw_background(c);
+    for (int k = 0; k < n; k++) sand_compose_tracks(c, shifts[k]);
     for (int k = 0; k < n; k++) draw_sky(c, shifts[k]);
+    for (int k = 0; k < n; k++) weather_compose_sky(c, shifts[k]);
     for (int k = 0; k < n; k++) plants_compose(c, shifts[k], LAYER_BACK);
     for (int k = 0; k < n; k++) decor_compose(c, shifts[k]);
     for (int k = 0; k < n; k++) food_compose(c, shifts[k], 1);
@@ -630,6 +733,7 @@ void tank_compose(Canvas *c)
     for (int k = 0; k < n; k++) critters_compose(c, shifts[k], LAYER_BACK);
     for (int k = 0; k < n; k++) jellies_compose(c, shifts[k], 0);
     for (int k = 0; k < n; k++) fish_compose(c, shifts[k]);
+    for (int k = 0; k < n; k++) sand_compose_puffs(c, shifts[k]);
     for (int k = 0; k < n; k++) critters_compose(c, shifts[k], LAYER_FRONT);
     for (int k = 0; k < n; k++) food_compose(c, shifts[k], 0);
     for (int k = 0; k < n; k++) draw_bubbles(c, shifts[k]);
@@ -640,4 +744,5 @@ void tank_compose(Canvas *c)
 
     for (int k = 0; k < n; k++) jellies_compose(c, shifts[k], 1);
     for (int k = 0; k < n; k++) motes_compose(c, shifts[k], 1);
+    for (int k = 0; k < n; k++) fish_compose_glow(c, shifts[k]);
 }

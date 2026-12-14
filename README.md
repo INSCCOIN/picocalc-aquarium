@@ -5,21 +5,28 @@ Version: see `VERSION` in [`aquarium_const.h`](aquarium_const.h)
 
 A program for the ClockworkPi **PicoCalc** (Raspberry Pi Pico or Pico 2), also
 buildable for Windows and Linux. A 2D side-view **ocean**, six screens wide and
-two deep (1920 x 640 pixels). The world wraps round sideways, so there are no
+three deep (1920 x 960 pixels), with a trench that falls into a dark zone. The world wraps round sideways, so there are no
 walls: swim the view right long enough and you are back where you began. The
 320 x 320 screen is a window on it that the arrow keys move.
 
 The sea has a surface with waves and ripples and a sky above it, light that
-fades with depth, a day that turns to dusk, night (stars, a moon, glowing
-jellyfish and glowing motes) and dawn, a rolling sand floor, a current, and
-marine snow drifting down. In it swim schools of sardines and chromis,
-clownfish that keep to their anemones, blue and yellow tangs, angelfish,
-butterflyfish, parrotfish, groupers, pufferfish that puff up when startled,
-reef sharks, jellyfish, seahorses that hold on to kelp, moray eels that live in
-the shipwreck, sea turtles, hermit crabs, blennies, snails and shrimp. The sea
-floor has kelp, seagrass, sea fans, anemones, brain and branch coral, rocks, a
-shipwreck and vents sending up bubbles, and it can be rearranged in **edit
-mode**. You can **feed** the fish, **tap** the glass, and **follow** a fish or a
+fades with depth, a day that turns to dusk, night (stars, a moon that goes
+from new to full and back over the nights, glowing jellyfish and glowing
+motes) and dawn, **weather** (rain that dimples the surface, storms with big
+waves, lightning and stirred-up sand), a rolling sand floor where crabs and
+blennies leave **tracks** that fade, a current, and marine snow drifting
+down. In it swim schools of sardines and chromis that **part round a shark**
+and close up again behind it, clownfish that keep to their anemones, blue and
+yellow tangs, angelfish, butterflyfish, parrotfish, groupers, pufferfish that
+puff up when startled, lionfish, moorish idols, barracudas, triggerfish, reef
+sharks, jellyfish, seahorses that hold on to kelp, moray eels that live in the
+shipwreck, sea turtles that brush the floor in puffs of sand, hermit crabs,
+blennies, snails and shrimp. Down in the trench's dark zone, lanternfish shine
+with rows of lights and anglerfish wait with glowing lures. The sea floor has
+kelp, seagrass, sea fans, anemones, brain and branch coral, rocks, **caves**
+where fish shelter at night, a shipwreck and vents sending up bubbles, and it
+can be rearranged in **edit mode**. **Themes** change the colours of the water,
+sand, rock and sky; five are built in and you can write your own. You can **feed** the fish, **tap** the glass, and **follow** a fish or a
 turtle. **Life mode** (off by default) adds hunger, growing up, young ones and
 old age. See [`PLAN.md`](PLAN.md) for how it was built.
 
@@ -37,6 +44,10 @@ compared on the real screen.
 ![Further right](screenshots/right.png)
 ![At the surface](screenshots/surface.png)
 ![At night](screenshots/night.png)
+![The trench and its dark zone](screenshots/trench.png)
+![A storm](screenshots/storm.png)
+![Fish sheltering in caves at night](screenshots/caves.png)
+![The five built-in themes](screenshots/themes.png)
 ![Edit mode](screenshots/edit.png)
 ![Life mode](screenshots/life.png)
 
@@ -53,7 +64,7 @@ The splash panel and the settings pages:
 | Key | Where | Does |
 |---|---|---|
 | any key except `ESC` and `L` | splash panel | starts with the default settings |
-| `L` | splash panel | loads the settings (`OCEAN.CFG`), the layout (`OCEAN.LAY`), your pixel art (`OCEANART.TXT`) and the life state (`OCEAN.LIF`) from the SD card, then starts |
+| `L` | splash panel | loads the settings (`OCEAN.CFG`), the layout (`OCEAN.LAY`), your pixel art (`OCEANART.TXT`), your themes (`OCEANTHM.TXT`) and the life state (`OCEAN.LIF`) from the SD card, then starts |
 | `ESC` | splash panel | asks "LEAVE THE PROGRAM?"; `Y` leaves for the PicoCalc UF2 Loader menu |
 | arrows | sea | move the view while held (this stops following) |
 | `F` | sea | feed: a pinch of food over the view. At the surface it lands with ripples and a plink; fish swim to it, and what sinks to the sand is eaten by the crabs, snails and shrimp |
@@ -61,6 +72,9 @@ The splash panel and the settings pages:
 | `C` | sea | follow the next fish or sea turtle (its name is shown); the view keeps it in a box in the middle |
 | `X` | sea | stop following |
 | `N` | sea | on to the next time of day (dusk, night, dawn, day) |
+| `W` | sea | on to the next weather: clear, auto, rain, storm |
+| `T` | sea | on to the next theme |
+| `K` | sea | write all the themes to `OCEANTHM.TXT` on the SD card, to copy and change |
 | `E` | sea | edit mode (see below) |
 | `F1` `F2` `F3` `F4` | sea or splash | the settings pages: sea life, sounds, sea floor, the world |
 | `Up` / `Down`, `Left` / `Right`, `Tab` | settings panel | pick the row, change the value, switch between count and detail |
@@ -80,17 +94,22 @@ card at start: press `L` on the splash panel.
 
 - **F1, sea life:** sardines, chromis, clownfish, blue tang, yellow tang,
   angelfish, butterflyfish, parrotfish, groupers, pufferfish, reef sharks,
+  lionfish, moorish idols, barracudas, triggerfish, lanternfish, anglerfish,
   jellyfish, seahorses, moray eels, sea turtles, hermit crabs, blennies,
-  snails, shrimp.
+  snails, shrimp. Up to 151 fish at once.
 - **F2, sounds:** vent bubbles, ocean surf, current swish, shrimp snaps, whale
   song, each on or off.
 - **F3, the sea floor:** kelp, seagrass, sea fans, anemones, brain coral,
-  branch coral, rocks, shipwreck, vents, bubbles. The count is how many of the
+  branch coral, rocks, shipwreck, caves, vents, bubbles. The count is how many of the
   layout's items of that kind are shown.
 - **F4, the world:**
   - **Current** 0 (still) to 4.
   - **Day length** 5, 10 (the default), 30 or 60 minutes for a whole day, or
     **Hold**, which keeps the light where it is.
+  - **Weather** Clear, Auto (the default: it changes by itself every few
+    minutes), Rain or Storm.
+  - **Theme** Ocean, Tropical, Kelp Forest, Arctic, Twilight, or one of
+    yours from `OCEANTHM.TXT`.
   - **Life mode** off or on.
   - **Marine snow** 0 to 64 motes (detail 2: some glow at night).
   - **Waves** on or off.
@@ -109,11 +128,31 @@ card at start: press `L` on the splash panel.
   shine in the dark.
 - **Surface.** Waves roll along the surface line, and feeding or a turtle
   coming up to breathe sends out ripples. Above it is the sky: blue by day,
-  orange at dusk and dawn, dark blue with stars and a moon at night.
+  orange at dusk and dawn, dark blue with stars and a moon at night. The
+  moon waxes from a crescent to full and wanes again, a phase a night.
+- **Weather.** Rain falls through the sky and dimples the surface; the light
+  dims under the clouds. A storm brings heavier rain, waves two or three
+  times as high, a stronger current, flashes of lightning, and puffs of sand
+  stirred up from the floor. On **Auto** the weather changes by itself.
+- **The trench.** Right of the reef the floor falls away down rock walls to a
+  floor three screens down. Below about two screens the light is nearly gone:
+  only things that glow are bright there.
+- **Sand.** Hermit crabs leave little footprints and blennies a scuff where
+  they land; they fade over about a minute. A sea turtle now and then glides
+  down to brush the floor and raises puffs of sand.
+- **Caves.** Rock arches and overhangs stand on the floor. At night about half
+  of the reef fish go to the nearest one and rest in its hollow.
 - **Fish.**
   - Sardines and chromis swim in schools round a leader nobody sees.
   - Clownfish stay close to an anemone.
-  - Sharks roam, and other fish keep out of their way.
+  - Sharks roam, and other fish keep out of their way. A school does not
+    scatter: it parts round the shark, each fish moving out of its path, and
+    closes up again once the shark has gone by.
+  - Lionfish hang near the reef under a crown of striped spines; moorish
+    idols trail a long white banner; barracudas cruise the open water;
+    triggerfish busy themselves over the sand.
+  - In the trench, schools of lanternfish twinkle with rows of lights, and
+    anglerfish wait near the floor with a pulsing lure.
   - Pufferfish puff up when startled and slowly go down again.
   - At night most fish slow down and rest low in the water.
   - Fish see food from a good way off and race to it.
@@ -136,7 +175,7 @@ card at start: press `L` on the splash panel.
 `E` opens edit mode. A yellow marker stands on the sand; `Left` and `Right`
 move it, and the view follows it.
 
-- `Tab` (or `Up` and `Down`) picks a kind.
+- `Tab` (or `Up` and `Down`) picks a kind (caves are one).
 - `Enter` puts one at the marker.
 - `Backspace` or `Del` takes away the nearest item (it is framed in red).
 - `S` saves the layout to `OCEAN.LAY` on the SD card.
@@ -204,6 +243,36 @@ Each colour line is a key, `=`, and red, green and blue (0 to 255). Then come
 the rows, all the same length; `.` is nothing. The file can hold up to 16
 pictures in 8 KB, each up to 96 x 44 pixels.
 
+## Themes
+
+A theme sets the colours of the water (at the top, at the reef's depth and
+in the deep), the sand, the rock and the sky by day. Five are built in:
+**Ocean**, **Tropical**, **Kelp Forest** (which also fills in the kelp and
+seagrass), **Arctic** and **Twilight**. `T` goes to the next one; the
+**Theme** row on `F4` picks one too.
+
+`K` writes them all to `OCEANTHM.TXT` on the SD card. Copy a section, give it
+a new name and change it, then press `L` on the splash panel to load it:
+
+```
+# lines that start with # are notes
+[MY LAGOON]
+WATER TOP=90,225,230
+WATER BOTTOM=20,140,180
+WATER DEEP=8,40,80
+SAND=245,235,205
+SAND DARK=220,205,170
+ROCK=150,140,125
+SKY=140,215,255
+KELP=10
+```
+
+Colours are red, green and blue (0 to 255); a colour left out keeps the
+Ocean theme's. Any other `NAME=number` line sets the setting of that name, as
+the panels show it (`KELP`, `SEA FANS`, `SARDINES`, `WEATHER` and so on), when
+the theme is chosen. The file can hold three themes of your own; a section
+named like a built-in one is skipped.
+
 ## Sound
 
 Everything is synthesized as it is needed and sent to the two speakers through
@@ -225,14 +294,17 @@ aquarium.c                 main loop, keys, notices, status box
 aquarium_const.h           every constant: version, colours, geometry, timing, tables
 world.h, fixmath.h         wrap-round helpers, random numbers, integer maths
 render.c, render.h         the dirty-tile screen, world coordinates, the drawing calls
-tank.c, tank.h             the sea: sky, surface, water, sand, current, bubbles, the view, following
-light.c, light.h           the day and the light with depth
-fish.c, fish.h             the fish: schools, reef fish, sharks, pufferfish, life
+tank.c, tank.h             the sea: sky, moon, surface, water, sand, the trench, current, bubbles, the view, following
+light.c, light.h           the day, the light with depth, clouds and lightning
+weather.c, weather.h       rain and storms
+sand.c, sand.h             tracks in the sand and puffs of sand
+theme.c, theme.h           themes and OCEANTHM.TXT
+fish.c, fish.h             the fish: schools, reef fish, sharks, pufferfish, the deep, caves at night, life
 critters.c, critters.h     seahorses, moray eels, sea turtles, hermit crabs, blennies
 dwellers.c, dwellers.h     snails (and their eggs) and shrimp
 jellies.c, jellies.h       the jellyfish
 plants.c, plants.h         kelp, seagrass, sea fans, anemones
-decor.c, decor.h           rocks, brain and branch coral, the shipwreck, vents
+decor.c, decor.h           rocks, brain and branch coral, the shipwreck, vents, caves
 layout.c, layout.h         what stands where on the sea floor, and its file
 edit.c, edit.h             edit mode
 food.c, food.h             the food

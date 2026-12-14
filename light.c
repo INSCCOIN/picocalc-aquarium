@@ -15,13 +15,17 @@
 #include "light.h"
 #include "render.h"
 #include "settings.h"
+#include "theme.h"
 
 static uint32_t phase32 = (uint32_t)4000u << 16;    /* morning            */
 static uint32_t step32;                             /* added a tick       */
 static int      level = 256;                        /* the light now      */
 static int      made_level = -1;                    /* the tables' light  */
 static int      force;                              /* make them again    */
-static uint16_t sky = SKY_DAY;
+static uint16_t sky = SKY_NIGHT;
+static int      weather_dim = 256;                  /* clouds, 256: none  */
+static int      flash;                              /* lightning, added   */
+static uint32_t days;                               /* nights gone by     */
 
 static uint8_t  tab_r[LIGHT_BANDS][32];
 static uint8_t  tab_g[LIGHT_BANDS][64];
@@ -60,14 +64,33 @@ static void make_tables(void)
         int mr = 256, mg = 256, mb = 256;
 
         if (b >= LIGHT_SKY_BANDS) {
-            int t = (b - LIGHT_SKY_BANDS) * 256 / (LIGHT_BANDS - 1 - LIGHT_SKY_BANDS);
-            int nr = NIGHT_R + (256 - NIGHT_R) * level / 256;
-            int ng = NIGHT_G + (256 - NIGHT_G) * level / 256;
-            int nb = NIGHT_B + (256 - NIGHT_B) * level / 256;
+            int y = b * LIGHT_BAND_ROWS + LIGHT_BAND_ROWS / 2;
+            int lv = level * weather_dim / 256;
+            int nr = NIGHT_R + (256 - NIGHT_R) * lv / 256;
+            int ng = NIGHT_G + (256 - NIGHT_G) * lv / 256;
+            int nb = NIGHT_B + (256 - NIGHT_B) * lv / 256;
+            int dr, dg, db;
 
-            mr = (256 - (256 - DEPTH_R_MIN) * t / 256) * nr / 256;
-            mg = (256 - (256 - DEPTH_G_MIN) * t / 256) * ng / 256;
-            mb = (256 - (256 - DEPTH_B_MIN) * t / 256) * nb / 256;
+            if (y <= SAND_BASE_Y) {     /* down to the reef: red goes first */
+                int t = clamp((y - SURFACE_Y) * 256 / (SAND_BASE_Y - SURFACE_Y), 0, 256);
+
+                dr = 256 - (256 - DEPTH_R_MIN) * t / 256;
+                dg = 256 - (256 - DEPTH_G_MIN) * t / 256;
+                db = 256 - (256 - DEPTH_B_MIN) * t / 256;
+            } else {                    /* below it, into the dark zone    */
+                int t = clamp((y - SAND_BASE_Y) * 256 / (TRENCH_FLOOR_Y - 60 - SAND_BASE_Y),
+                              0, 256);
+
+                dr = DEPTH_R_MIN - (DEPTH_R_MIN - DARK_R) * t / 256;
+                dg = DEPTH_G_MIN - (DEPTH_G_MIN - DARK_G) * t / 256;
+                db = DEPTH_B_MIN - (DEPTH_B_MIN - DARK_B) * t / 256;
+            }
+            mr = dr * nr / 256 + flash;
+            mg = dg * ng / 256 + flash;
+            mb = db * nb / 256 + flash;
+            if (mr > 256) mr = 256;
+            if (mg > 256) mg = 256;
+            if (mb > 256) mb = 256;
         }
         identity[b] = mr >= 256 && mg >= 256 && mb >= 256;
         for (int i = 0; i < 32; i++) {
@@ -78,13 +101,16 @@ static void make_tables(void)
             tab_g[b][i] = (uint8_t)(i * mg / 256);
     }
     if (level >= 256)
-        sky = SKY_DAY;
+        sky = theme_sky();
     else if (level <= 0)
         sky = SKY_NIGHT;
     else if (level < 128)
         sky = blend(SKY_NIGHT, SKY_DUSK, level * 2);
     else
-        sky = blend(SKY_DUSK, SKY_DAY, (level - 128) * 2);
+        sky = blend(SKY_DUSK, theme_sky(), (level - 128) * 2);
+    if (weather_dim < 256)              /* clouds grey the sky          */
+        sky = blend(sky, level > 64 ? SKY_STORM : SKY_NIGHT,
+                    clamp((256 - weather_dim) * 2, 0, 200));
     made_level = level;
 }
 
@@ -99,7 +125,11 @@ void light_apply_settings(void)
 
 int light_update(uint32_t tick)
 {
+    uint32_t was = phase32;
+
     phase32 += step32;
+    if (phase32 < was)
+        days++;                         /* round to the next day          */
     if (!force && tick % LIGHT_CHECK_TICKS != 0)
         return 0;
     level = level_at(phase());
@@ -138,7 +168,29 @@ void light_next(void)
         }
     }
     phase32 = DAY_JUMP[0] << 16;
+    days++;
     force = 1;
+}
+
+void light_theme_changed(void)
+{
+    force = 1;
+}
+
+int light_moon_phase(void)
+{
+    return (int)((days + MOON_START) % MOON_PHASES);
+}
+
+void light_set_weather(int dim, int fl)
+{
+    dim = clamp(dim, 64, 256);
+    if (fl != flash || iabs(dim - weather_dim) >= LIGHT_STEP / 2 ||
+        (dim != weather_dim && dim == 256)) {
+        weather_dim = dim;
+        flash = fl;
+        force = 1;
+    }
 }
 
 const char *light_phase_name(void)
@@ -165,6 +217,15 @@ void light_tint(Canvas *c)
         const uint8_t *R = tab_r[b], *G = tab_g[b], *B = tab_b[b];
         uint16_t *p = c->px + (y - c->y) * c->w;
 
+        if (y <= SURF_BAND_BOT) {           /* the sky between the waves  */
+            for (int i = 0; i < c->w; i++) {
+                uint16_t v = p[i];
+
+                if (v != sky)
+                    p[i] = (uint16_t)((R[v >> 11] << 11) | (G[(v >> 5) & 63] << 5) | B[v & 31]);
+            }
+            continue;
+        }
         for (int i = 0; i < c->w; i++) {
             uint16_t v = p[i];
             p[i] = (uint16_t)((R[v >> 11] << 11) | (G[(v >> 5) & 63] << 5) | B[v & 31]);
