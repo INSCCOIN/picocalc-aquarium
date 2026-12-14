@@ -2,7 +2,7 @@
  * settings.c - the user's settings and their file (see settings.h). Portable
  * C: the file is reached only through plat_store_read() and plat_store_write().
  *
- * File layout, one byte each: mark 'A', mark 'Q', version, number of rows,
+ * File layout, one byte each: mark 'O', mark 'C', version, number of rows,
  * then for every row its count and its detail, then a check byte (the sum of
  * all the bytes before it). A file with another number of rows still loads:
  * rows it lacks keep their defaults, extra ones are ignored.
@@ -36,6 +36,17 @@ void settings_defaults(void)
 int settings_count(int row)
 {
     return count_val[row];
+}
+
+void settings_set_count(int row, int v)
+{
+    const SettingRow *r = &SETTING_ROWS[row];
+
+    if (v < 0)
+        v = 0;
+    if (v > r->count_max)
+        v = r->count_max;
+    count_val[row] = (uint8_t)v;
 }
 
 int settings_detail(int row)
@@ -128,26 +139,26 @@ static int in_range(int row, int field, int v)
     return r->detail_max == 0 ? v == 0 : (v >= 1 && v <= r->detail_max);
 }
 
-void settings_load(void)
+int settings_load_ok(void)
 {
     uint8_t buf[SETTINGS_FILE_MAX];
     int len = plat_store_read(SETTINGS_FILE, buf, (int)sizeof buf);
 
     if (len < HEADER_BYTES + 1)
-        return;                         /* no file: the defaults stand    */
+        return 0;                       /* no file: the defaults stand    */
     if (buf[0] != SETTINGS_MARK0 || buf[1] != SETTINGS_MARK1 ||
         buf[2] != SETTINGS_VERSION)
-        return;
+        return 0;
 
     int rows = buf[3];
     if (len != HEADER_BYTES + rows * 2 + 1)
-        return;
+        return 0;
 
     uint8_t sum = 0;
     for (int i = 0; i < len - 1; i++)
         sum = (uint8_t)(sum + buf[i]);
     if (sum != buf[len - 1])
-        return;
+        return 0;
 
     for (int i = 0; i < rows && i < ROW_COUNT; i++) {
         int c = buf[HEADER_BYTES + i * 2];
@@ -157,6 +168,12 @@ void settings_load(void)
         if (in_range(i, FIELD_DETAIL, d))
             detail_val[i] = (uint8_t)d;
     }
+    return 1;
+}
+
+void settings_load(void)
+{
+    settings_load_ok();
 }
 
 int settings_save(void)

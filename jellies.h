@@ -1,6 +1,6 @@
 /*
  * jellies.h - the jellyfish. They hover in the upper water, their bells
- * pulsing about every two seconds (each pulse lifts the bell a little and it
+ * pulsing about every two seconds (some glow at night) (each pulse lifts the bell a little and it
  * sinks back), and drift sideways very slowly, now and then holding still.
  * How many, and how detailed, comes from the settings.
  *
@@ -18,8 +18,8 @@
 #include "render.h"
 
 void jellies_reseed(uint32_t seed);
-void jellies_apply_settings(int view_x);        /* call after a setting changed */
-void jellies_update(int view_x);                /* one tick                     */
-void jellies_compose(Canvas *c, int view_x);
+void jellies_apply_settings(void);              /* call after a setting changed */
+void jellies_update(void);                      /* one tick                     */
+void jellies_compose(Canvas *c, int shift, int glow_pass);
 
 #endif /* JELLIES_H */

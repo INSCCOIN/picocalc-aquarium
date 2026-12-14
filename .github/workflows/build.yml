@@ -1,0 +1,127 @@
+# Build the PicoCalc Ocean for the RP2040 (Pico) and RP2350 (Pico 2) boards,
+# and the desktop (SDL2) program for Linux and Windows. Every push and pull
+# request builds all four; a tag that starts with "v" (v0.02A, ...) also
+# makes a GitHub release with the four builds attached.
+name: build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PICO_SDK_TAG: 2.2.0
+
+jobs:
+  pico:
+    name: PicoCalc ${{ matrix.chip }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - chip: RP2040
+            board: pico
+          - chip: RP2350
+            board: pico2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-newlib cmake ninja-build
+
+      - name: Pico SDK
+        run: |
+          git clone --depth 1 --branch "$PICO_SDK_TAG" \
+            https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
+          git -C "$RUNNER_TEMP/pico-sdk" submodule update --init --depth 1 lib/tinyusb
+          echo "PICO_SDK_PATH=$RUNNER_TEMP/pico-sdk" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cmake -B build-${{ matrix.chip }} -G Ninja -DPICO_BOARD=${{ matrix.board }} \
+            -DCMAKE_BUILD_TYPE=Release
+          ninja -C build-${{ matrix.chip }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocean-${{ matrix.chip }}
+          path: ocean-${{ matrix.chip }}.uf2
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev cmake pkg-config
+
+      - name: Build
+        run: |
+          cmake -S desktop -B build-linux -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux
+          tar czf ocean-Linux.tar.gz ocean-Linux libSDL2-2.0.so.0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocean-Linux
+          path: ocean-Linux.tar.gz
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-SDL2
+
+      - name: Build
+        run: |
+          cmake -S desktop -B build-windows -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja -C build-windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocean-Windows
+          path: ocean-Windows.exe
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ pico, linux, windows ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ocean-RP2040.uf2
+            dist/ocean-RP2350.uf2
+            dist/ocean-Linux.tar.gz
+            dist/ocean-Windows.exe
+          generate_release_notes: true

@@ -1,6 +1,6 @@
 /*
  * render.c - the dirty-tile screen and the drawing primitives (see render.h).
- * Portable C: the screen is reached only through plat_blit() and the font
+ * Portable C: the screen is reached only through plat_blit*() and the font
  * only through plat_glyph().
  *
  * Author: Thomas Dzubin
@@ -11,13 +11,17 @@
 #include "aquarium_const.h"
 #include "render.h"
 
-/* One row of tiles at most is composed at a time. */
-static uint16_t run_buf[RUN_BUF_PIXELS];
+/* One row of tiles at most is composed at a time; two buffers, so one can be
+ * sent by the second core while the other is drawn. */
+static uint16_t run_buf[2][RUN_BUF_PIXELS];
+static int      next_buf;
+static int      async_on;
 
 /* One bit per tile, bit 0 the leftmost, one word per tile row. */
-static uint16_t dirty[TILES_Y];
-
-#define ALL_TILES_MASK ((uint16_t)((1u << TILES_X) - 1u))
+static uint32_t dirty[TILES_Y_MAX];
+static int      tile = TILE_SMALL;
+static int      tiles_x = VIEW_W / TILE_SMALL, tiles_y = VIEW_H / TILE_SMALL;
+static int      org_x, org_y;
 
 void rd_init(void)
 {
@@ -26,8 +30,54 @@ void rd_init(void)
 
 void rd_dirty_all(void)
 {
-    for (int ty = 0; ty < TILES_Y; ty++)
-        dirty[ty] = ALL_TILES_MASK;
+    uint32_t all = tiles_x >= 32 ? 0xFFFFFFFFu : ((1u << tiles_x) - 1u);
+
+    for (int ty = 0; ty < TILES_Y_MAX; ty++)
+        dirty[ty] = ty < tiles_y ? all : 0;
+}
+
+void rd_set_origin(int ox, int oy)
+{
+    if (ox != org_x || oy != org_y) {
+        org_x = ox;
+        org_y = oy;
+        rd_dirty_all();
+    }
+}
+
+void rd_origin(int *ox, int *oy)
+{
+    *ox = org_x;
+    *oy = org_y;
+}
+
+void rd_set_tile(int size)
+{
+    if (size != TILE_SMALL && size != TILE_LARGE)
+        size = TILE_SMALL;
+    if (size == tile)
+        return;
+    tile = size;
+    tiles_x = VIEW_W / tile;
+    tiles_y = VIEW_H / tile;
+    rd_dirty_all();
+}
+
+int rd_tile(void)
+{
+    return tile;
+}
+
+int rd_async(void)
+{
+    return async_on;
+}
+
+void rd_set_async(int on)
+{
+    if (!on)
+        plat_blit_wait();
+    async_on = on;
 }
 
 void rd_dirty_rect(int x, int y, int w, int h)
@@ -46,14 +96,38 @@ void rd_dirty_rect(int x, int y, int w, int h)
     if (y1 >= VIEW_H)
         y1 = VIEW_H - 1;
 
-    int tx0 = x / TILE_SIZE;
-    int tx1 = x1 / TILE_SIZE;
-    int ty0 = y / TILE_SIZE;
-    int ty1 = y1 / TILE_SIZE;
-    uint16_t mask = (uint16_t)(((1u << (tx1 - tx0 + 1)) - 1u) << tx0);
+    int tx0 = x / tile;
+    int tx1 = x1 / tile;
+    int ty0 = y / tile;
+    int ty1 = y1 / tile;
+    int n = tx1 - tx0 + 1;
+    uint32_t mask = (n >= 32 ? 0xFFFFFFFFu : ((1u << n) - 1u)) << tx0;
 
     for (int ty = ty0; ty <= ty1; ty++)
         dirty[ty] |= mask;
+}
+
+/* a world box: the screen may show it where it is, or a world's width to
+ * either side (the world wraps) */
+void rd_dirty_world(int x, int y, int w, int h)
+{
+    int sx = x - org_x;
+    int sy = y - org_y;
+
+    if (sy >= VIEW_H || sy + h <= 0)
+        return;
+    rd_dirty_rect(sx, sy, w, h);
+    rd_dirty_rect(sx - WORLD_W, sy, w, h);
+    rd_dirty_rect(sx + WORLD_W, sy, w, h);
+}
+
+Canvas rd_screen_canvas(const Canvas *c)
+{
+    Canvas s = *c;
+
+    s.x = c->x - org_x;
+    s.y = c->y - org_y;
+    return s;
 }
 
 int rd_present(ComposeFn compose)
@@ -61,30 +135,35 @@ int rd_present(ComposeFn compose)
     int sent = 0;
     Canvas c;
 
-    c.px = run_buf;
-    c.h = TILE_SIZE;
+    c.h = tile;
 
-    for (int ty = 0; ty < TILES_Y; ty++) {
-        uint16_t m = dirty[ty];
+    for (int ty = 0; ty < tiles_y; ty++) {
+        uint32_t m = dirty[ty];
         if (m == 0)
             continue;
         dirty[ty] = 0;
 
         int tx = 0;
-        while (tx < TILES_X) {
+        while (tx < tiles_x) {
             if (!((m >> tx) & 1u)) {
                 tx++;
                 continue;
             }
             int start = tx;
-            while (tx < TILES_X && ((m >> tx) & 1u))
+            while (tx < tiles_x && ((m >> tx) & 1u))
                 tx++;
 
-            c.x = start * TILE_SIZE;
-            c.y = ty * TILE_SIZE;
-            c.w = (tx - start) * TILE_SIZE;
+            c.px = run_buf[async_on ? next_buf : 0];
+            c.x = org_x + start * tile;
+            c.y = org_y + ty * tile;
+            c.w = (tx - start) * tile;
             compose(&c);
-            plat_blit(c.px, c.x, c.y, c.w, c.h);
+            if (async_on) {
+                plat_blit_async(c.px, start * tile, ty * tile, c.w, c.h);
+                next_buf ^= 1;
+            } else {
+                plat_blit(c.px, start * tile, ty * tile, c.w, c.h);
+            }
             sent += tx - start;
         }
     }
@@ -95,14 +174,17 @@ int rd_capture(ComposeFn compose, int (*emit)(const Canvas *c))
 {
     Canvas c;
 
-    c.px = run_buf;
-    c.x = 0;
+    plat_blit_wait();                   /* neither buffer may be in flight */
+    c.px = run_buf[0];
+    c.x = org_x;
     c.w = VIEW_W;
-    c.h = TILE_SIZE;
-    for (int ty = TILES_Y - 1; ty >= 0; ty--) {
-        c.y = ty * TILE_SIZE;
+    c.h = TILE_LARGE;
+    for (int ty = VIEW_H / TILE_LARGE - 1; ty >= 0; ty--) {
+        c.x = org_x;
+        c.y = org_y + ty * TILE_LARGE;
         compose(&c);
-        if (!emit(&c))
+        Canvas s = rd_screen_canvas(&c);
+        if (!emit(&s))
             return 0;
     }
     return 1;
@@ -120,7 +202,7 @@ void cv_pixel(Canvas *c, int x, int y, uint16_t col)
 {
     x -= c->x;
     y -= c->y;
-    if (x >= 0 && x < c->w && y >= 0 && y < c->h)
+    if ((unsigned)x < (unsigned)c->w && (unsigned)y < (unsigned)c->h)
         c->px[y * c->w + x] = col;
 }
 
@@ -170,6 +252,12 @@ void cv_vline(Canvas *c, int x, int y, int len, uint16_t col)
 
 void cv_rect(Canvas *c, int x, int y, int w, int h, uint16_t col)
 {
+    if (y < c->y) {
+        h -= c->y - y;
+        y = c->y;
+    }
+    if (y + h > c->y + c->h)
+        h = c->y + c->h - y;
     for (int row = 0; row < h; row++)
         cv_hline(c, x, y + row, w, col);
 }
@@ -178,10 +266,8 @@ void cv_frame(Canvas *c, int x, int y, int w, int h, uint16_t col)
 {
     cv_hline(c, x, y, w, col);
     cv_hline(c, x, y + h - 1, w, col);
-    for (int row = 1; row < h - 1; row++) {
-        cv_pixel(c, x, y + row, col);
-        cv_pixel(c, x + w - 1, y + row, col);
-    }
+    cv_vline(c, x, y + 1, h - 2, col);
+    cv_vline(c, x + w - 1, y + 1, h - 2, col);
 }
 
 static int isqrt_small(int v)
@@ -201,8 +287,40 @@ void cv_ellipse(Canvas *c, int cx, int cy, int rx, int ry, uint16_t col)
         return;
     }
     for (int dy = -ry; dy <= ry; dy++) {
+        int y = cy + dy;
+
+        if (y < c->y || y >= c->y + c->h)
+            continue;
         int half = isqrt_small(rx * rx * (ry * ry - dy * dy) / (ry * ry));
-        cv_hline(c, cx - half, cy + dy, 2 * half + 1, col);
+        cv_hline(c, cx - half, y, 2 * half + 1, col);
+    }
+}
+
+/* a one pixel line (Bresenham) */
+void cv_line(Canvas *c, int x0, int y0, int x1, int y1, uint16_t col)
+{
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1;
+    int dy = y1 > y0 ? y0 - y1 : y1 - y0;
+    int sx = x0 < x1 ? 1 : -1;
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+
+    if (!cv_overlaps(c, x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1,
+                     x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1))
+        return;
+    for (;;) {
+        cv_pixel(c, x0, y0, col);
+        if (x0 == x1 && y0 == y1)
+            break;
+        int e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y0 += sy;
+        }
     }
 }
 

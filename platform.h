@@ -30,6 +30,15 @@ void     plat_io_init(void);            /* start the LCD and the keyboard      *
 /* Send a block of RGB565 pixels (row by row, w * h of them) to the screen. */
 void plat_blit(const uint16_t *pixels, int x, int y, int w, int h);
 
+/* The same, handed to the second core when there is one, so the next block
+ * can be drawn while this one is sent. The pixels must stay untouched until
+ * plat_blit_wait() has returned; only one block is in flight at a time.
+ * plat_core2_start() starts the second core and returns 1 if there is one
+ * (on a PC there is none, and plat_blit_async() simply sends at once). */
+int  plat_core2_start(void);
+void plat_blit_async(const uint16_t *pixels, int x, int y, int w, int h);
+void plat_blit_wait(void);
+
 /* Keyboard. Fetches the next event, or returns 0 when there is none. *code is
  * a PK_ value or a plain ASCII character; *down is 1 for a press (or the key
  * repeating) and 0 for a release. Bare shift, control and alt keys, and keys
@@ -41,9 +50,12 @@ void plat_blit(const uint16_t *pixels, int x, int y, int w, int h);
 #define PK_ENTER  0x105
 #define PK_ESC    0x106
 #define PK_TAB    0x107
+#define PK_BKSP   0x108
+#define PK_DEL    0x109
 #define PK_F1     0x111
 #define PK_F2     0x112
 #define PK_F3     0x113
+#define PK_F4     0x114
 #define PK_F5     0x115
 int plat_key_poll(int *code, int *down);
 

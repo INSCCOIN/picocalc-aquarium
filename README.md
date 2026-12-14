@@ -1,251 +1,267 @@
-# PicoCalc Aquarium
+# PicoCalc Ocean
 
-Author: Thomas Dzubin    License: MIT    Version: see `VERSION` in
-[`aquarium_const.h`](aquarium_const.h)
+Author: Thomas Dzubin (the PicoCalc Aquarium it grew from)    License: MIT
+Version: see `VERSION` in [`aquarium_const.h`](aquarium_const.h)
 
 A program for the ClockworkPi **PicoCalc** (Raspberry Pi Pico or Pico 2), also
-buildable for Windows and Linux. A 2D side-view aquarium that is three screens
-wide: the screen shows one third and Left and Right pan the view. The tank has
-water, a surface, a rolling sand floor, a gentle water current, fish (two
-schools and three single kinds), jellyfish, snails and shrimp, plants, rocks,
-driftwood, a castle, air stones sending up bubbles, and the sounds of a tank. See
-[`PLAN.md`](PLAN.md) for how it was built.
+buildable for Windows and Linux. A 2D side-view **ocean**, six screens wide and
+two deep (1920 x 640 pixels). The world wraps round sideways, so there are no
+walls: swim the view right long enough and you are back where you began. The
+320 x 320 screen is a window on it that the arrow keys move.
+
+The sea has a surface with waves and ripples and a sky above it, light that
+fades with depth, a day that turns to dusk, night (stars, a moon, glowing
+jellyfish and glowing motes) and dawn, a rolling sand floor, a current, and
+marine snow drifting down. In it swim schools of sardines and chromis,
+clownfish that keep to their anemones, blue and yellow tangs, angelfish,
+butterflyfish, parrotfish, groupers, pufferfish that puff up when startled,
+reef sharks, jellyfish, seahorses that hold on to kelp, moray eels that live in
+the shipwreck, sea turtles, hermit crabs, blennies, snails and shrimp. The sea
+floor has kelp, seagrass, sea fans, anemones, brain and branch coral, rocks, a
+shipwreck and vents sending up bubbles, and it can be rearranged in **edit
+mode**. You can **feed** the fish, **tap** the glass, and **follow** a fish or a
+turtle. **Life mode** (off by default) adds hunger, growing up, young ones and
+old age. See [`PLAN.md`](PLAN.md) for how it was built.
 
 Only the tiles of the screen under something that moved are redrawn, so the
-cost grows with how much moves. The status box (switched on with a row on the tank page) shows frames a second,
-tiles sent per frame and the milliseconds a frame took.
+cost grows with how much moves. The tiles are 16 or 32 pixels (a setting), and
+on the PicoCalc the second core sends one run of tiles to the LCD while the
+first composes the next. The status box (`F4`) shows frames a second, tiles a
+frame and milliseconds a frame, the tile size and the core, so the two can be
+compared on the real screen.
 
 ## Screenshots
 
-The tank at three places along its width (the view pans with Left and Right):
+![The middle of the ocean](screenshots/middle.png)
+![Further left](screenshots/left.png)
+![Further right](screenshots/right.png)
+![At the surface](screenshots/surface.png)
+![At night](screenshots/night.png)
+![Edit mode](screenshots/edit.png)
+![Life mode](screenshots/life.png)
 
-![The left of the tank](screenshots/left.png)
-![The middle of the tank](screenshots/middle.png)
-![The right of the tank](screenshots/right.png)
-
-The splash panel, and the three settings pages (`F1` animals and plants, `F2`
-sounds, `F3` the tank):
+The splash panel and the settings pages:
 
 ![The splash panel](screenshots/splash.png)
-![The F1 page: animals and plants](screenshots/f1.png)
-![The F2 page: sounds](screenshots/f2.png)
-![The F3 page: the tank](screenshots/f3.png)
-
-## Settings
-
-`F1` opens the settings panel over the running tank. Every kind of thing has
-a row with a **count** and a **detail** level, so you can choose more of
-something drawn simply or fewer drawn richly, and watch what it costs in the
-status box. The list scrolls when it has more rows than fit (a small arrow at the
-right shows that more lie above or below). Changes show at once, and the panel has three pages: `F1` is the
-animals and plants (the first table below), `F3` the tank itself (rocks, driftwood,
-castle, air stones, bubbles, current and the status box, the second table) and `F2`
-the sounds (see Sound below); any of the three keys swaps to that page while the
-panel is up. Every row starts at its highest detail level (3, or 2 where the
-most is 2). There are three ways to leave the panel:
-
-- the key that opened the page, pressed again (`F1`, `F2` or `F3`), **keeps the changes for this run only** and does not
-  touch the SD card, so they are gone at the next start;
-- `Enter` keeps them and **saves** them to `AQUARIUM.CFG` in the root folder of
-  the SD card; it is **not** read automatically: press `L` on the splash panel
-  to load it (see Controls), otherwise the program starts with the defaults;
-- `Esc` **abandons** them and puts every value back as it was when the panel
-  opened (changes you kept live earlier stay).
-
-| Row | Count | Detail |
-|---|---|---|
-| Tetras | 0 to 24 (steps of 2) | 1 plain, 2 fins, eye and a wagging tail, 3 glowing stripe and yellow patch |
-| Rasboras | 0 to 16 (steps of 2) | 1 plain, 2 fins, eye and a wagging tail, 3 dark side stripe and lighter belly |
-| Angelfish | 0 to 6 | 1 plain, 2 fins, eye and a wagging tail, 3 dark bars |
-| Goldfish | 0 to 6 | 1 plain, 2 fins, eye and a wagging tail, 3 back stripe and lighter belly |
-| Catfish | 0 to 6 | 1 plain, 2 fins, eye and a wagging tail, 3 spots or stripes, pale belly and barbels |
-| Snails | 0 to 8 | 1 foot and shell, 2 shaded shell and eye stalks, 3 spiral on the shell and eyes |
-| Shrimp | 0 to 8 | 1 plain body, 2 legs that walk, eye and long antennae, 3 darker back, lighter belly and claws |
-| Jellyfish | 0 to 3 | 1 plain bell, 2 waving tentacles, 3 glowing rim, lighter top and darker inner patch |
-| Grass | 0 to 12 clumps | 1 plain blades, redrawn every 4th tick; 2 tapered, every 2nd; 3 shaded, every tick |
-| Fern | 0 to 6 | as grass, with leaflets (lighter at 3) |
-| Tall stem | 0 to 6 | as grass, with leaves (lighter at 3) |
-| Moss | 0 to 8 mounds | 1 plain, 2 lighter dots, 3 shaded |
-
-The tank page (`F3`):
-
-| Row | Count | Detail |
-|---|---|---|
-| Rocks | 0 to 8 | 1 plain domes, 2 lit top and shaded foot, 3 lit and shaded sides and speckles |
-| Driftwood | 0 to 3 | 1 plain, 2 lit top and shaded underside, 3 wood grain and a knot |
-| Castle | 0 to 2 | 1 plain stone, 2 shaded edges and windows, 3 brick lines and a portcullis |
-| Air stones | 0 to 3 | 1 plain, 2 with highlight and shading |
-| Bubbles | 0 to 96 in the water at a time | 1 dot, 2 ring, 3 ring with a glint |
-| Current | 0 (still) to 4 (strong, the default) | none |
-| Status box | off or on (starts off) | none |
-| Battery | off or on | none |
-| Art style | Shapes or Sprites (starts on Sprites) | none |
-
-The sound page has a row for each kind of sound (see Sound), each on or off.
-
-## Plants
-
-Grass, ferns and tall stems stand in the sand at fixed places across the whole
-tank, so the same plants are always in the same spots and a higher count adds
-plants without moving the others (the first ones are spread far apart). Each
-frond is a chain of segments, and each segment leans with the water current at
-its own height, so a plant sways and ripples as the current changes and moves
-more in a stronger current (strength 0 makes them stand still). Some plants stand
-in front of the fish and bubbles, the rest behind them, so the fish swim
-between them. Moss is a low mound that does not move. The detail level of a
-plant also sets how often its pose is worked out, which is the main cost of
-plants on the screen.
-
-## Jellyfish
-
-One to three jellyfish (two by default) hover in the upper water, pink and lavender.
-Each bell pulses about every two seconds, lifting a little and sinking back, while
-the jellyfish drifts sideways very slowly (about a pixel a second), now and then
-holding still and slowly changing depth. They pass in front of and behind the
-fish.
-
-## Art style
-
-The `Art style` row on the tank page (`F3`) chooses how the animals (fish,
-jellyfish, snails and shrimp) are drawn. **Shapes** builds each animal from
-rectangles every time it is drawn. **Sprites** makes a small picture of each animal
-the first time it is needed (a kind, a colour look, a tail or leg pose) and then
-copies that picture, mirrored and thinned for a turn in the same way. At present
-the sprites are baked from the shapes, so the two styles look the same (they differ
-by a few pixels while a fish is turning); the sprite machinery is there so that
-hand-made pictures can be dropped in later. Changing a detail level makes the
-pictures of that kind of animal again. Sprites use some memory (up to about 50 KB
-across all animals); if a store of pictures were ever full, the animals that do not
-fit are drawn as shapes. Plants, rocks, castle and bubbles are always shapes.
-
-## Battery indicator
-
-The top right of the screen shows a small battery
-filled to the charge level and the percentage. The fill is green, yellow at 20% or
-less and red at 10% or less; while the charger is connected it is cyan with a `+`.
-The level is read from the keyboard controller about every 10 seconds (the first
-reading comes a moment after the start, and shows `--%` until then). If the
-controller gives no answer three times in a row the program stops asking, and the
-indicator stays at `--%`. It can be switched off with the `Battery` row on the
-tank page (`F3`); then nothing is read. On a computer there is no reading, so it
-shows `--%`.
-
-## Bottom dwellers
-
-Three kinds of animal live on the sand. The **corydoras catfish** are fish (they
-turn like the others): small and tan with dark spots, they swim low over the sand
-at their own pace and now and then stop. The **snails** creep along the sand,
-rest, and sometimes turn round. The **shrimp** are pinkish and nearly see-through:
-they walk on little legs, rest, and now and then dart in a short hop that lifts
-them off the sand. Snails and shrimp keep their feet on the sand's ripples, pass
-in front of the rocks, driftwood and castle, and stay on the sand (they do not
-climb). All of them go all the way along the three-screen tank.
-
-## Decor
-
-Rocks, driftwood and castles stand on the sand at fixed places, behind the fish
-(the fish swim in front of them) and behind the plants that are in the front
-layer. A higher count adds items without moving the others. The rocks are
-rounded boulders in three sizes (small, medium and large piles of domes) in grey
-or brown; the driftwood is a gnarled branch about 120 pixels long that lies on
-the sand following its ripples, arches a little off it in the middle and has a
-short stub; the castle is grey stone, about 110 wide and 120 tall, with two
-towers, battlements, a keep and an arched gate. None of it moves, so decor costs
-nothing but the redrawing where a fish or a plant passes in front of it.
-
-## Fish
-
-The tank is three screens wide and the fish swim in all of it, so most are out
-of sight at any time and swim in and out of the view as you pan. The fish are
-bright: the tetras are electric purple and the rasboras lemon yellow, each school
-all one colour, while angelfish, goldfish and catfish come in three looks that the
-fish of a kind take in turn (angelfish gold-yellow, violet and lime green;
-goldfish orange, yellow and purple-blue; catfish tan, green with two long stripes,
-and yellow). With two angelfish you see the first two looks, with three all of
-them, and so on. Tetras swim as
-a loose school round a leader nobody sees, and the small gold rasboras are a
-second school with a leader of their own (a different swimming depth), so the
-two schools drift about separately; angelfish and goldfish each go their
-own way, slowly changing speed and depth every few seconds. Now and then a fish, or a school's leader (so the whole school), bursts to a much higher speed for a few seconds. At a tank end, or
-now and then for no reason, a fish turns: it thins to a line and comes out facing
-the other way. The fish are drawn from a few shapes, not from pictures, so the
-detail level only changes how much is drawn (see the table above). The
-current does not push the fish.
-
-## Sound
-
-Everything is synthesized as it is needed (nothing is recorded) and sent to the
-two speakers through the PWM pins with DMA, so drawing the screen or saving to
-the SD card does not interrupt it. Notes sit between about 800 and 2000 Hz, so
-none is shrill. The sound is the same wherever the view is. Each kind can be
-switched on or off on the sound page (`F2`), where `Space` plays the chosen sound
-at once (on or off), so the rare ones can be judged; there is no volume setting, use the
-PicoCalc's own volume control. At most six sounds ring at once. On the PC builds
-there is no sound yet.
-
-| Row | What you hear |
-|---|---|
-| Bubble plops | a soft rising "bloop" as a bubble leaves an air stone and a tiny "pip" as it pops at the surface; smaller bubbles are a little higher; only about one bubble in four is heard |
-| Filter trickle | a soft, steady water hiss with a slow swell, like a filter's outflow |
-| Current swish | a gentle whoosh that rises and falls with the water current (so it is silent when the current is 0 and louder when it is strong) |
-| Surface drip | a small "plink" of a drop from the hood, every 5 to 20 seconds |
-| Big glug | a deeper two-part bubble burp, every 20 to 40 seconds |
-
-## Files
-
-```
-aquarium.c                 main loop, keys, status box and panels
-aquarium_const.h           every constant: version, colours, geometry, timing, tables
-render.c, render.h         the dirty-tile screen and the drawing calls
-tank.c, tank.h             the tank: water, sand, current, air stones and bubbles
-settings.c, settings.h     the counts and detail levels, and their file on the SD card
-panel.c, panel.h           the settings panel
-fish.c, fish.h             the fish: swimming, schooling and drawing
-jellies.c, jellies.h       the jellyfish
-sprite.c, sprite.h         baked pictures of the animals (the Sprites art style)
-battery.c, battery.h       the battery indicator
-plants.c, plants.h         the plants: swaying fronds and moss
-decor.c, decor.h           the decor: rocks, driftwood, castles
-dwellers.c, dwellers.h     the snails and shrimp (the catfish are in fish.c)
-fixmath.h                  small integer helpers (sine, clamp)
-sound.c, sound.h           the sounds of the tank (plops, beds, drips and so on), synthesized
-snapshot.c, snapshot.h     the F5 screen snapshot (BMP file)
-platform.h                  the whole interface to the machine: display, keys, font, clock, BOOTSEL, exit to the loader
-platform_pico.c             clock, sleep, SD card files, sound stream (PWM and DMA), BOOTSEL and loader exit on the Pico SDK (PicoCalc firmware)
-platform_starter.c          display, keyboard and font through the starter drivers (also used by the desktop build)
-platform_pico_const.h       constants for platform_pico.c: the UF2 Loader hand-off values
-CMakeLists.txt              builds the firmware, reusing picocalc-text-starter-main/drivers/*
-desktop/                    Desktop (SDL2) build, Windows and Linux: CMakeLists.txt, shim_desktop.cmake
-                            (shared build logic), the small shim that stands in for the PicoCalc
-                            drivers, and platform_desktop.c
-pico_sdk_import.cmake       standard Pico SDK locator
-picocalc-text-starter-main/ vendored driver layer (see License; do not edit)
-LICENSE, CHANGELOG.md       MIT licence; version history
-```
+![F1: sea life](screenshots/f1.png)
+![F2: sounds](screenshots/f2.png)
+![F3: the sea floor](screenshots/f3.png)
+![F4: the world](screenshots/f4.png)
 
 ## Controls
 
 | Key | Where | Does |
 |---|---|---|
-| any key except `ESC` and `L` | splash panel | shows the tank with the default settings |
-| `ESC` | splash panel | asks "LEAVE THE PROGRAM?"; `Y` leaves for the PicoCalc UF2 Loader menu (it asks the loader for its menu through the watchdog scratch registers; with no loader installed the program just restarts, and on a PC it closes), any other key goes back to the program |
-| `Left` / `Right` | tank | pans the view while the key is held |
-| `F1` | tank (or the splash panel) | opens the display settings page |
-| `F2` | tank (or the splash panel) | opens the sound settings page |
-| `F3` | tank (or the splash panel) | opens the tank settings page (rocks, driftwood, castle, air stones, bubbles, current, status box) |
-| `L` | splash panel | loads the settings saved on the SD card, then shows the tank (any other key starts with the defaults) |
-| `Up` / `Down` | settings panel | picks the row |
-| `Left` / `Right` | settings panel | changes the chosen count or detail (or switches a sound off or on) |
-| `Tab` | settings panel | switches between the count and the detail of the row |
-| `Space` | sound page | plays the chosen sound now, whether it is on or off (a bubble plays a bloop then a pip; the trickle and the swish are heard for about 2.5 seconds, the swish as for a medium current) |
-| `F1`, `F2`, `F3` | settings panel | the key of the page shown closes the panel and keeps the changes for this run only (no SD card write); the other key swaps pages |
-| `Enter` | settings panel | saves the settings to the SD card and closes the panel |
-| `ESC` | settings panel | closes the panel and drops the changes made since it opened |
-| `ESC` | tank | back to the splash panel |
-| `~` (SHIFT + backtick) | everywhere | reboots into BOOTSEL (USB drive) mode at once, with no question |
-| `F5` | everywhere | saves the screen exactly as it is (panels and status box included) as the next free `AQUA0001.BMP`, `AQUA0002.BMP` and so on in the root folder of the SD card (a 24-bit, 320 x 320 BMP; on a PC, the current folder). A box says the name, or that it failed (no card). The tank stands still for the second or so the file takes to write |
+| any key except `ESC` and `L` | splash panel | starts with the default settings |
+| `L` | splash panel | loads the settings (`OCEAN.CFG`), the layout (`OCEAN.LAY`), your pixel art (`OCEANART.TXT`) and the life state (`OCEAN.LIF`) from the SD card, then starts |
+| `ESC` | splash panel | asks "LEAVE THE PROGRAM?"; `Y` leaves for the PicoCalc UF2 Loader menu |
+| arrows | sea | move the view while held (this stops following) |
+| `F` | sea | feed: a pinch of food over the view. At the surface it lands with ripples and a plink; fish swim to it, and what sinks to the sand is eaten by the crabs, snails and shrimp |
+| `Space` | sea | tap the glass: fish dart away, pufferfish puff up, crabs hide in their shells, eels pull back, blennies hop off and seahorses let go |
+| `C` | sea | follow the next fish or sea turtle (its name is shown); the view keeps it in a box in the middle |
+| `X` | sea | stop following |
+| `N` | sea | on to the next time of day (dusk, night, dawn, day) |
+| `E` | sea | edit mode (see below) |
+| `F1` `F2` `F3` `F4` | sea or splash | the settings pages: sea life, sounds, sea floor, the world |
+| `Up` / `Down`, `Left` / `Right`, `Tab` | settings panel | pick the row, change the value, switch between count and detail |
+| `Space` | sound page | play the chosen sound now |
+| the page's own F key | settings panel | close and keep the changes for this run only |
+| `Enter` | settings panel | close and save the settings (and, in life mode, the life state) to the SD card |
+| `ESC` | settings panel | close and drop the changes |
+| `ESC` | sea | back to the splash panel |
+| `F5` | everywhere | save the screen as the next free `OCEA0001.BMP`, `OCEA0002.BMP` ... on the SD card |
+| `~` | everywhere | reboot into BOOTSEL (USB drive) mode at once |
+
+## The settings
+
+Every kind of animal and of thing on the sea floor has a row with a **count**
+and a **detail** level (1 to 3). Changes show at once. Nothing is read from the
+card at start: press `L` on the splash panel.
+
+- **F1, sea life:** sardines, chromis, clownfish, blue tang, yellow tang,
+  angelfish, butterflyfish, parrotfish, groupers, pufferfish, reef sharks,
+  jellyfish, seahorses, moray eels, sea turtles, hermit crabs, blennies,
+  snails, shrimp.
+- **F2, sounds:** vent bubbles, ocean surf, current swish, shrimp snaps, whale
+  song, each on or off.
+- **F3, the sea floor:** kelp, seagrass, sea fans, anemones, brain coral,
+  branch coral, rocks, shipwreck, vents, bubbles. The count is how many of the
+  layout's items of that kind are shown.
+- **F4, the world:**
+  - **Current** 0 (still) to 4.
+  - **Day length** 5, 10 (the default), 30 or 60 minutes for a whole day, or
+    **Hold**, which keeps the light where it is.
+  - **Life mode** off or on.
+  - **Marine snow** 0 to 64 motes (detail 2: some glow at night).
+  - **Waves** on or off.
+  - **Art style** Shapes, Sprites or Pixel (the default).
+  - **Tile size** 16 or 32 pixels.
+  - **Second core** on or off.
+  - **Status box** on or off.
+  - **Battery** on or off.
+
+## The ocean
+
+- **Light.** The water is lit from above. Each band of 20 rows is tinted by a
+  table worked out once per change of light, darker and bluer with depth and
+  darker still at night. Things that make their own light (glowing jellyfish,
+  glowing motes, the moon and the stars) are drawn after the tint, so they
+  shine in the dark.
+- **Surface.** Waves roll along the surface line, and feeding or a turtle
+  coming up to breathe sends out ripples. Above it is the sky: blue by day,
+  orange at dusk and dawn, dark blue with stars and a moon at night.
+- **Fish.**
+  - Sardines and chromis swim in schools round a leader nobody sees.
+  - Clownfish stay close to an anemone.
+  - Sharks roam, and other fish keep out of their way.
+  - Pufferfish puff up when startled and slowly go down again.
+  - At night most fish slow down and rest low in the water.
+  - Fish see food from a good way off and race to it.
+- **Seahorses** hold on to a kelp stipe or seagrass blade and sway with it. Now
+  and then they let go and drift upright to another.
+- **Moray eels** live in the shipwreck's hole (under a rock if there is no
+  wreck). They poke out and look round, sometimes lunge, and come out for food
+  that sinks in front of them.
+- **Sea turtles** cruise the open water with slow flipper strokes and now and
+  then go up to the surface to breathe.
+- **Hermit crabs** walk on the sand under borrowed shells. They walk to food
+  that has sunk and hide in the shell when tapped.
+- **Blennies** sit on rocks and brain coral, look about, and hop to another
+  perch.
+- **Snails and shrimp** crawl on the sand and go for sunken food. Shrimp dart
+  when startled.
+
+## Edit mode
+
+`E` opens edit mode. A yellow marker stands on the sand; `Left` and `Right`
+move it, and the view follows it.
+
+- `Tab` (or `Up` and `Down`) picks a kind.
+- `Enter` puts one at the marker.
+- `Backspace` or `Del` takes away the nearest item (it is framed in red).
+- `S` saves the layout to `OCEAN.LAY` on the SD card.
+- `R` puts the starting layout back.
+- `E` or `ESC` leaves.
+
+The fish keep swimming while you edit.
+
+## Life mode
+
+Life mode is a light Tamagotchi, off by default so the calm ocean stays as it
+is. Switch it on with the **Life mode** row on `F4`. A box at the top left then
+shows how many fish there are, whether they are hungry, and a happiness bar.
+
+- Fish get hungry slowly (about two hours from full to starving). Hungry fish
+  look for food more eagerly; `F` feeds them.
+- Feeding hungry fish makes the sea happier. Overfeeding full fish does not.
+- Young fish are smaller and grow up over half an hour or more (counted
+  while the program runs).
+- When the sea is happy, a kind with two or more fish now and then has a young
+  one.
+- Fish grow old and, past their span (six hours or more of running time),
+  can die. A starving fish can die too.
+  The count of that kind goes down.
+- Snails lay eggs that hatch into new snails.
+
+Each event shows a notice. The state is saved to `OCEAN.LIF` with `Enter` on
+the settings panel and every 10 minutes, and loaded with `L`. Time counts only
+while the program runs.
+
+## Pixel art
+
+The **Pixel** art style draws some animals from hand-made pixel art:
+
+- the clownfish, the blue and yellow tangs and the butterflyfish;
+- the pufferfish, flat and puffed;
+- the seahorse;
+- the hermit crab;
+- the sea turtle, in two flipper poses.
+
+The pictures are in [`art_const.h`](art_const.h): one character per pixel, and
+each picture has its own colours. The other animals are baked from their shapes
+into sprites.
+
+You can draw your own. Put an `OCEANART.TXT` in the root folder of the SD card
+and press `L` on the splash panel. A picture there takes the place of the
+built-in one with the same name (`CLOWNFISH`, `BLUE TANG`, `YELLOW TANG`,
+`BUTTERFLYFISH`, `PUFFERFISH`, `PUFFERFISH BIG`, `SEAHORSE`, `HERMIT CRAB`,
+`SEA TURTLE A`, `SEA TURTLE B`). The pictures face right:
+
+```
+# lines that start with # are notes
+[CLOWNFISH]
+o=255,125,25
+k=25,20,20
+w=255,255,255
+..kkkk..
+.kowwok.
+kooowook
+.kowwok.
+..kkkk..
+```
+
+Each colour line is a key, `=`, and red, green and blue (0 to 255). Then come
+the rows, all the same length; `.` is nothing. The file can hold up to 16
+pictures in 8 KB, each up to 96 x 44 pixels.
+
+## Sound
+
+Everything is synthesized as it is needed and sent to the two speakers through
+PWM with DMA. Each kind can be switched on or off on `F2`, where `Space` plays
+the chosen one. On the PC builds there is no sound yet.
+
+| Row | What you hear |
+|---|---|
+| Vent bubbles | a soft rising "bloop" as a bubble leaves a vent and a "pip" as it pops at the surface; feeding lands with a few plinks |
+| Ocean surf | a soft hiss that swells and falls like waves |
+| Current swish | a whoosh that follows the current |
+| Shrimp snaps | a crackle of clicks every few seconds (when there are shrimp) |
+| Whale song | now and then, a whale sings far off: a few long notes that fade in and glide up or down |
+
+## Files
+
+```
+aquarium.c                 main loop, keys, notices, status box
+aquarium_const.h           every constant: version, colours, geometry, timing, tables
+world.h, fixmath.h         wrap-round helpers, random numbers, integer maths
+render.c, render.h         the dirty-tile screen, world coordinates, the drawing calls
+tank.c, tank.h             the sea: sky, surface, water, sand, current, bubbles, the view, following
+light.c, light.h           the day and the light with depth
+fish.c, fish.h             the fish: schools, reef fish, sharks, pufferfish, life
+critters.c, critters.h     seahorses, moray eels, sea turtles, hermit crabs, blennies
+dwellers.c, dwellers.h     snails (and their eggs) and shrimp
+jellies.c, jellies.h       the jellyfish
+plants.c, plants.h         kelp, seagrass, sea fans, anemones
+decor.c, decor.h           rocks, brain and branch coral, the shipwreck, vents
+layout.c, layout.h         what stands where on the sea floor, and its file
+edit.c, edit.h             edit mode
+food.c, food.h             the food
+motes.c, motes.h           marine snow
+life.c, life.h             life mode
+art.c, art.h, art_const.h  hand-made pixel art and OCEANART.TXT
+sprite.c, sprite.h         baked pictures of the animals
+settings.c, settings.h     the settings and their file
+panel.c, panel.h           the settings panel
+sound.c, sound.h           the sounds, synthesized
+snapshot.c, snapshot.h     the F5 screen snapshot (BMP file)
+battery.c, battery.h       the battery indicator
+platform.h                 the whole interface to the machine
+platform_pico.c            the Pico SDK side: clock, SD card, sound, second core
+platform_starter.c         display, keyboard and font through the starter drivers
+desktop/                   the SDL2 build for Windows and Linux
+.github/workflows/         CI: builds all four and attaches them to releases
+picocalc-text-starter-main/ vendored driver layer (see License; do not edit)
+```
 
 ## Building
+
+### Ready-made builds
+
+Every push to `main` is built by GitHub Actions
+([`.github/workflows/build.yml`](.github/workflows/build.yml)) for the RP2040,
+the RP2350, Linux and Windows; the four files are kept with the run. Pushing a
+tag that starts with `v` (for example `v0.02A`) also makes a GitHub release with
+the four files attached.
 
 ### With the Raspberry Pi Pico VS Code extension (easiest)
 
@@ -261,7 +277,7 @@ ninja -C build-rp2350
 ```
 
 For a Pico or Pico W use `-DPICO_BOARD=pico` or `-DPICO_BOARD=pico_w`. The
-result is **`aquarium-RP2350.uf2`** (or `-RP2040.uf2`), also copied to this
+result is **`ocean-RP2350.uf2`** (or `ocean-RP2040.uf2`), also copied to this
 folder.
 
 ### On Windows
@@ -274,7 +290,7 @@ cmake -S desktop -B build-windows -G Ninja
 ninja -C build-windows
 ```
 
-The result is **`aquarium-Windows.exe`** in this folder (SDL2 is linked
+The result is **`ocean-Windows.exe`** in this folder (SDL2 is linked
 statically, so it is a single file). The PC keyboard takes the place of the
 PicoCalc's, and `~` closes the program.
 
@@ -287,7 +303,7 @@ cmake -S desktop -B build-linux
 cmake --build build-linux
 ```
 
-The result is **`aquarium-Linux`** plus **`libSDL2-2.0.so.0`** in this folder.
+The result is **`ocean-Linux`** plus **`libSDL2-2.0.so.0`** in this folder.
 Keep the two files together; the executable finds the library beside itself.
 
 ## Flashing
@@ -297,8 +313,8 @@ drive named `RPI-RP2` appears; copy the `.uf2` file onto it.
 
 ## License
 
-This project's own code and docs (`aquarium.c`, the build files, this
-`README.md`) are released under the MIT License, see [`LICENSE`](LICENSE).
+This project's own code and docs (the `.c` and `.h` files outside
+`picocalc-text-starter-main/`, the build files, this `README.md`) are released under the MIT License, see [`LICENSE`](LICENSE).
 Copyright © 2026 Thomas Dzubin.
 
 ### Third-party

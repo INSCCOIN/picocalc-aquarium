@@ -1,12 +1,16 @@
 /*
- *  PicoCalc Aquarium
+ *  PicoCalc Ocean
  *  ===========================================
  *
- *  A 2D side-view aquarium for the ClockworkPi PicoCalc. The tank is three
- *  screens wide; the 320 x 320 screen shows one third of it and Left and Right
- *  pan the view. So far the tank holds water, sand, a water current, air
- *  stones with bubbles, and fish (tetras, angelfish, goldfish); the settings
- *  panel sets how many of each and how detailed they are.
+ *  A 2D side-view ocean for the ClockworkPi PicoCalc, grown from the PicoCalc
+ *  Aquarium. The sea is six screens wide (it wraps round) and two deep; the
+ *  320 x 320 screen is a window on it that the arrow keys move. It holds
+ *  schools of sardines and chromis, reef fish, sharks, jellyfish (some glow
+ *  at night), seahorses, moray eels in the shipwreck, sea turtles, hermit
+ *  crabs, blennies, snails and shrimp, among kelp, seagrass, sea fans,
+ *  anemones, coral, rocks and vents. Light fades with depth, and the day
+ *  turns to night and back. Life mode (off by default) adds hunger, growing
+ *  up, young ones and old age.
  *
  *  Drawing is by dirty tiles (render.c): whatever moves marks the tiles under
  *  it, and only those are composed off-screen and sent to the LCD. The world
@@ -14,9 +18,14 @@
  *  screen cannot keep up; the screen then simply shows fewer frames.
  *
  *  Controls
- *      LEFT / RIGHT ... pan the view while held
- *      F1 ............. open the animals and plants settings (see panel.h);
- *                       F2 opens the sound settings, F3 the tank settings.
+ *      ARROWS ......... move the view while held
+ *      F .............. feed: a pinch of food over the view
+ *      SPACE .......... tap the glass: things nearby startle
+ *      C / X .......... follow the next fish or turtle / look freely
+ *      N .............. on to the next time of day
+ *      E .............. edit the sea floor (see edit.h)
+ *      F1 ............. open the sea life settings (see panel.h); F2 the
+ *                       sounds, F3 the sea floor, F4 the world.
  *                       Changes act at once. The same key again
  *                       closes the panel and keeps the changes for this run
  *                       only; ENTER closes it and saves them to the SD card;
@@ -27,23 +36,28 @@
  *                       any other key returns to the program)
  *      ~ (SHIFT+`) .... reboot into BOOTSEL (USB drive) mode at once, from
  *                       anywhere
- *      F5 ............. save the screen as AQUAnnnn.BMP on the SD card
+ *      F5 ............. save the screen as OCEAnnnn.BMP on the SD card
+ *      L (on the splash) load the settings, the layout, the user's pixel art
+ *                       and the life state from the SD card
  *
- *  The tank is heard as well (sound.c): bubble plops, a filter's trickle, a
- *  swish that follows the water current, drips and a deep glug now and then.
- *  Each kind can be switched on or off with F2. The volume is the PicoCalc's
- *  own volume control.
+ *  The sea is heard as well (sound.c): vent bubbles, the surf, a swish that
+ *  follows the current, snapping shrimp and a whale far off. Each kind can be
+ *  switched on or off with F2. The volume is the PicoCalc's own control.
  *
- *  The bottom left box shows frames a second, tiles sent per frame and the
- *  milliseconds a frame took to compose and send, then the bubble count (in
- *  the water now / wanted) and the bubble detail. It can be turned off in the
- *  settings.
+ *  The bottom left box (off by default, F4) shows frames a second, tiles
+ *  sent per frame and the milliseconds a frame took, then the tile size,
+ *  whether the second core sends, and the time of day: an A/B test of the
+ *  tile size and the second core.
  *
  *  Files: aquarium_const.h holds every constant, platform.h is the whole
  *  interface to the machine, render.c the tile screen and drawing calls,
- *  tank.c the tank, fish.c the fish, settings.c the settings and their file,
- *  panel.c the settings panel, sound.c the bubble sounds, snapshot.c the
- *  screen snapshot. This file holds the main loop, the keys and the notices.
+ *  tank.c the sea and the view, light.c the day and the depth, fish.c the
+ *  fish, critters.c the other animals with ways of their own, dwellers.c
+ *  snails and shrimp, jellies.c the jellyfish, plants.c and decor.c the sea
+ *  floor, layout.c what stands where, edit.c edit mode, food.c the food,
+ *  motes.c the marine snow, life.c life mode, art.c the pixel art, settings.c
+ *  and panel.c the settings, sound.c the sounds, snapshot.c the snapshot.
+ *  This file holds the main loop, the keys and the notices.
  *
  *  Author: Thomas Dzubin
  */
@@ -54,7 +68,12 @@
 
 #include "platform.h"
 #include "aquarium_const.h"
+#include "art.h"
 #include "battery.h"
+#include "edit.h"
+#include "layout.h"
+#include "life.h"
+#include "light.h"
 #include "render.h"
 #include "settings.h"
 #include "panel.h"
@@ -68,7 +87,9 @@
 static void handle_key(int code, int down);
 static void ask_to_leave(int code);
 static void take_snapshot(void);
-static int  pan_direction(void);
+static int  pan_x(void);
+static int  pan_y(void);
+static void load_from_card(void);
 static void leave(const char *msg, bool bootsel);
 static void show_notice(const char *msg, uint32_t ms);
 static void update_notice(uint32_t now_ms);
@@ -87,14 +108,16 @@ static int         confirm_wait_key;        /* key that opened it, until
                                              * it is released (it repeats) */
 static bool        f5_down;                 /* F5 is held (it repeats)     */
 static bool        space_down;              /* Space is held (it repeats)  */
-static bool        page_key_down[PANEL_PAGES]; /* F1, F2 held (they repeat) */
+static bool        page_key_down[PANEL_PAGES]; /* F1..F4 held (they repeat) */
+static bool        key_held[128];           /* letter keys (they repeat)   */
 static char        notice_text[NOTICE_LEN]; /* for a notice made up here   */
 static const char *notice;                  /* message box text, or NULL   */
 static uint32_t    notice_end_ms;           /* when it goes; 0: it stays   */
-static bool        held_left, held_right;
+static bool        held_left, held_right, held_up, held_down;
 
 static char     status1[STATUS_LEN], status2[STATUS_LEN];   /* as drawn    */
 static bool     status_was_on = true;
+static bool     loaded_ok;
 static uint32_t fps_start_ms;
 static int      fps_frames, fps_tiles, fps_us;
 static int      shown_fps, shown_tiles, shown_ms;
@@ -106,6 +129,7 @@ int main(void)
 {
     plat_init();
     settings_defaults();                /* the saved file waits for L      */
+    layout_defaults();
     sound_init();                       /* starts the sound stream         */
     tank_init(plat_now_us());
     rd_init();
@@ -129,7 +153,9 @@ int main(void)
 
         int ticks = 0;
         while (acc_us >= TICK_US && ticks < MAX_CATCHUP_TICKS) {
-            tank_update(pan_direction());
+            tank_update(pan_x(), pan_y());
+            edit_update();
+            life_tick();
             acc_us -= TICK_US;
             ticks++;
         }
@@ -137,6 +163,16 @@ int main(void)
             acc_us = 0;                 /* too slow: drop the backlog     */
 
         sound_update();                 /* keep the sound stream fed       */
+        {
+            const char *t = edit_take_notice();
+
+            if (!t)
+                t = life_take_notice();
+            if (t) {
+                snprintf(notice_text, sizeof notice_text, "%s", t);
+                show_notice(notice_text, NOTICE_LONG_MS);
+            }
+        }
         update_notice(plat_now_ms());
         update_status(plat_now_ms());
         battery_service(plat_now_ms());
@@ -156,18 +192,45 @@ int main(void)
 /* ===================================================================== */
 /*  Keys                                                                  */
 /* ===================================================================== */
-static int pan_direction(void)
+static int pan_x(void)
 {
-    if (splash_on || panel_is_open() || confirm_on)
+    if (splash_on || panel_is_open() || confirm_on || edit_is_open())
         return 0;
     return (held_right ? 1 : 0) - (held_left ? 1 : 0);
+}
+
+static int pan_y(void)
+{
+    if (splash_on || panel_is_open() || confirm_on || edit_is_open())
+        return 0;
+    return (held_down ? 1 : 0) - (held_up ? 1 : 0);
+}
+
+static void let_go(void)
+{
+    held_left = held_right = held_up = held_down = false;
+}
+
+/* L on the splash: everything that was saved */
+static void load_from_card(void)
+{
+    int got = 0;
+
+    sound_hush();                       /* the SD read takes a while       */
+    got |= settings_load_ok();
+    got |= layout_load();
+    got |= art_load_user() > 0;
+    tank_layout_changed();
+    tank_apply_settings();
+    got |= life_load();
+    loaded_ok = got != 0;
 }
 
 static void ask_to_leave(int code)
 {
     confirm_on = true;
     confirm_wait_key = code;
-    held_left = held_right = false;
+    let_go();
     rd_dirty_rect(CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H);
 }
 
@@ -229,13 +292,12 @@ static void handle_key(int code, int down)
             ask_to_leave(code);
             return;
         }
-        if (code == 'l' || code == 'L') {   /* load what was saved earlier */
-            sound_hush();               /* the SD read takes a while       */
-            settings_load();
-            tank_apply_settings();
-        }
         splash_on = false;
         tank_reseed(plat_now_us());
+        if (code == 'l' || code == 'L') {   /* load what was saved earlier */
+            load_from_card();
+            show_notice(loaded_ok ? NOTICE_LOADED : NOTICE_NOFILE, NOTICE_MS);
+        }
         rd_dirty_rect(SPLASH_X, SPLASH_Y, SPLASH_W, SPLASH_H);
         if (panel_page_for_key(code) >= 0)  /* F1, F2: start with a page up */
             panel_open(panel_page_for_key(code));
@@ -257,8 +319,11 @@ static void handle_key(int code, int down)
         } else if (r == PANEL_SAVE) {
             rd_dirty_rect(SPANEL_X, SPANEL_Y, SPANEL_W, SPANEL_H_MAX);
             sound_hush();               /* the SD write takes a while      */
-            show_notice(settings_save() ? NOTICE_SAVED : NOTICE_NOCARD,
-                        NOTICE_MS);
+            int ok = settings_save();
+
+            if (ok && life_on())
+                life_save();
+            show_notice(ok ? NOTICE_SAVED : NOTICE_NOCARD, NOTICE_MS);
         } else if (r == PANEL_CANCEL) {
             rd_dirty_rect(SPANEL_X, SPANEL_Y, SPANEL_W, SPANEL_H_MAX);
             if (settings_revert()) {    /* the changes were live: undo them */
@@ -270,19 +335,83 @@ static void handle_key(int code, int down)
         return;
     }
 
+    if (!down && code > 0 && code < 128)
+        key_held[code] = false;
+    if (edit_is_open()) {
+        if (code > 0 && code < 128 && down) {
+            if (key_held[code])
+                return;                 /* a repeat                        */
+            key_held[code] = true;
+        }
+        edit_key(code, down);
+        return;
+    }
+
     if (code == PK_LEFT)
         held_left = down;
     if (code == PK_RIGHT)
         held_right = down;
+    if (code == PK_UP)
+        held_up = down;
+    if (code == PK_DOWN)
+        held_down = down;
+    if (code > 0 && code < 128) {       /* letters: one press, not a repeat */
+        if (!down) {
+            key_held[code] = false;
+            return;
+        }
+        if (key_held[code])
+            return;
+        key_held[code] = true;
+    }
     if (!down)
         return;
 
+    switch (code) {
+    case 'f':
+    case 'F':
+        tank_feed();
+        life_pinch();
+        return;
+    case ' ':
+        tank_tap();
+        return;
+    case 'c':
+    case 'C':
+        if (tank_follow_next()) {
+            snprintf(notice_text, sizeof notice_text, NOTICE_FOLLOW,
+                     tank_follow_name());
+            show_notice(notice_text, NOTICE_MS);
+        } else {
+            show_notice(NOTICE_NOBODY, NOTICE_MS);
+        }
+        return;
+    case 'x':
+    case 'X':
+        if (tank_following()) {
+            tank_follow_stop();
+            show_notice(NOTICE_UNFOLLOW, NOTICE_MS);
+        }
+        return;
+    case 'n':
+    case 'N':
+        light_next();
+        snprintf(notice_text, sizeof notice_text, "%s", light_phase_name());
+        show_notice(notice_text, NOTICE_MS);
+        return;
+    case 'e':
+    case 'E':
+        let_go();
+        edit_open();
+        return;
+    }
+
     if (panel_page_for_key(code) >= 0) {
-        held_left = held_right = false;
+        let_go();
         panel_open(panel_page_for_key(code));
     } else if (code == PK_ESC) {
         splash_on = true;
-        held_left = held_right = false;
+        let_go();
         rd_dirty_rect(SPLASH_X, SPLASH_Y, SPLASH_W, SPLASH_H);
     }
 }
@@ -292,7 +421,7 @@ static void take_snapshot(void)
 {
     char name[SNAP_NAME_LEN];
 
-    held_left = held_right = false;
+    let_go();
     sound_hush();                       /* the SD write takes a while      */
     if (snapshot_save(compose_all, name)) {
         snprintf(notice_text, sizeof notice_text, NOTICE_SNAP_OK, name);
@@ -359,8 +488,9 @@ static void update_status(uint32_t now_ms)
     char l1[STATUS_LEN], l2[STATUS_LEN];
     snprintf(l1, sizeof l1, "FPS %2d TILES %3d MS %3d", shown_fps,
              shown_tiles, shown_ms);
-    snprintf(l2, sizeof l2, "BUBBLES %2d/%2d DETAIL %d", tank_bubble_count(),
-             settings_count(ROW_BUBBLES), settings_detail(ROW_BUBBLES));
+    snprintf(l2, sizeof l2, "TILE %2d %s %s B%2d", rd_tile(),
+             rd_async() ? "CORE2" : "CORE1", light_phase_name(),
+             tank_bubble_count());
 
     if (strcmp(l1, status1) != 0 || strcmp(l2, status2) != 0) {
         strcpy(status1, l1);
@@ -384,9 +514,12 @@ static void draw_centred(Canvas *c, int x, int w, int y, const char *s,
     cv_text(c, x + (w - (int)strlen(s) * GLYPH_W) / 2, y, s, col);
 }
 
-static void compose_all(Canvas *c)
+static void compose_all(Canvas *world)
 {
-    tank_compose(c);
+    tank_compose(world);
+
+    Canvas ui = rd_screen_canvas(world);    /* the same pixels, screen place */
+    Canvas *c = &ui;
 
     if (settings_count(ROW_STATUS)) {
         cv_rect(c, STATUS_X, STATUS_Y, STATUS_W, STATUS_H, COL_BLACK);
@@ -394,8 +527,9 @@ static void compose_all(Canvas *c)
         cv_text(c, STATUS_TEXT_X, STATUS_TEXT_Y2, status2, COL_GREEN);
     }
 
+    life_compose(c);
     battery_compose(c);
-
+    edit_compose(c);
     panel_compose(c);
 
     if (splash_on) {

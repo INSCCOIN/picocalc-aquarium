@@ -1,5 +1,5 @@
 /*
- * sound.c - the sounds of the tank (see sound.h). Portable C, integer only:
+ * sound.c - the sounds of the ocean (see sound.h). Portable C, integer only:
  * the stream goes out through plat_sound_*().
  *
  * A plop is a voice: a phase that runs round a sine table at a pitch that
@@ -7,10 +7,12 @@
  * number just under 1 for every sample, so it dies away. The two beds, a
  * filter's trickle and a swish that follows the current, are white noise
  * through a band (a high pass and two low passes, so steeper at the top), at a
- * level that moves slowly. Sounds that come by themselves (a drip, a glug)
- * have a timer each, and the second half of a glug and the pip after a
- * preview bloop wait in a short list. When nothing sounds, silence is
- * queued.
+ * level that moves slowly: the surf swells like waves. Sounds that come by
+ * themselves (a crackle of snapping shrimp, a whale's song far off) have a
+ * timer each, and the later clicks of a crackle, the later notes of a song
+ * and the pip after a preview bloop wait in a short list. A whale's note
+ * fades in (attack) and glides in pitch, up or down. When nothing sounds,
+ * silence is queued.
  *
  * Author: Thomas Dzubin
  */
@@ -28,13 +30,15 @@ typedef struct {
     int32_t  rise_left;     /* samples of climbing still to go           */
     int32_t  level;         /* 1/32768                                   */
     int32_t  decay;         /* level multiplied by this/32768 each sample */
+    int32_t  attack_left;   /* samples of fading in still to go          */
+    int32_t  attack_step;   /* added to the level while it fades in      */
     uint8_t  live;
 } Voice;
 
 typedef struct {
     int32_t delay;          /* samples to go; 0 when the slot is free    */
     uint8_t kind;
-    uint8_t radius;         /* of a bubble                               */
+    uint8_t radius;         /* of a bubble; the note of a whale          */
 } Pending;
 
 static Voice    voices[SOUND_VOICES];
@@ -44,7 +48,7 @@ static int16_t  sine_table[1 << SOUND_SINE_BITS];
 static int16_t  chunk[SOUND_CHUNK];
 static uint32_t rng = 2463534242u;
 
-static int32_t  t_drip, t_glug;             /* samples to the next one     */
+static int32_t  t_snap, t_whale;            /* samples to the next one     */
 static int32_t  preview_filter, preview_swish;  /* samples of a bed preview */
 
 static int      cur_target;                 /* the current, 0..255         */
@@ -99,8 +103,8 @@ static void rearm(int32_t *t, int min_ms, int max_ms)
 void sound_init(void)
 {
     make_sine_table();
-    rearm(&t_drip, DRIP_MIN_MS, DRIP_MAX_MS);
-    rearm(&t_glug, GLUG_MIN_MS, GLUG_MAX_MS);
+    rearm(&t_snap, SNAP_MIN_MS, SNAP_MAX_MS);
+    rearm(&t_whale, WHALE_MIN_MS / 3, WHALE_MAX_MS / 2);
     sound_on = plat_sound_start(SOUND_RATE);
 }
 
@@ -115,25 +119,34 @@ static Voice *free_voice(void)
     return 0;                           /* every voice is busy             */
 }
 
-static void start_sine(const SineSound *s, int hz)
+static void start_sine(const SineSound *s, int hz, int jitter)
 {
     Voice *v = free_voice();
     if (!v)
         return;                         /* this sound is left out          */
 
     /* a little different each time */
-    int spread = 2 * SOUND_JITTER_PERCENT + 1;
-    hz = hz * (100 - SOUND_JITTER_PERCENT + (int)(rnd() % (uint32_t)spread)) / 100;
+    if (jitter) {
+        int spread = 2 * SOUND_JITTER_PERCENT + 1;
+        hz = hz * (100 - SOUND_JITTER_PERCENT + (int)(rnd() % (uint32_t)spread)) / 100;
+    }
 
     /* 2^32 / SOUND_RATE is the phase step for one hertz */
     uint32_t per_hz = (uint32_t)(((uint64_t)1 << 32) / SOUND_RATE);
     v->phase = 0;
     v->step = (uint32_t)hz * per_hz;
     v->rise_left = ms_to_samples(s->rise_ms);
-    v->step_rise = (int32_t)(v->step / 100 * (uint32_t)s->rise_percent /
-                             (uint32_t)v->rise_left);
-    v->level = s->amp;
+    v->step_rise = (int32_t)((int64_t)v->step * s->rise_percent / 100 /
+                             (v->rise_left ? v->rise_left : 1));
     v->decay = 32768 - 32768 / ms_to_samples(s->tau_ms);
+    v->attack_left = ms_to_samples(s->attack_ms);
+    if (v->attack_left > 0) {
+        v->level = SOUND_END_LEVEL + 1;
+        v->attack_step = (s->amp - v->level) / v->attack_left;
+    } else {
+        v->level = s->amp;
+        v->attack_step = 0;
+    }
     v->live = 1;
 }
 
@@ -158,22 +171,39 @@ static void play(int kind, int radius)
     case SOUND_BLOOP:
         s.hz = BLOOP_HZ[radius]; s.amp = BLOOP_AMP; s.tau_ms = BLOOP_TAU_MS;
         s.rise_percent = BLOOP_RISE_PERCENT; s.rise_ms = BLOOP_RISE_MS;
-        start_sine(&s, s.hz);
+        s.attack_ms = 0;
+        start_sine(&s, s.hz, 1);
         break;
     case SOUND_PIP:
         s.hz = PIP_HZ[radius]; s.amp = PIP_AMP; s.tau_ms = PIP_TAU_MS;
         s.rise_percent = PIP_RISE_PERCENT; s.rise_ms = PIP_RISE_MS;
-        start_sine(&s, s.hz);
+        s.attack_ms = 0;
+        start_sine(&s, s.hz, 1);
         break;
-    case SOUND_DRIP:
-        start_sine(&SOUND_DRIP_VOICE, SOUND_DRIP_VOICE.hz);
+    case SOUND_SNAP:                    /* one click; radius > 0: a crackle */
+        start_sine(&SOUND_SNAP_VOICE, SOUND_SNAP_VOICE.hz, 1);
+        if (radius > 0) {
+            int ms = 0;
+
+            for (int k = rnd_between(SNAP_BURST_MIN, SNAP_BURST_MAX); k > 1; k--) {
+                ms += rnd_between(SNAP_GAP_MAX_MS / 4, SNAP_GAP_MAX_MS);
+                schedule(SOUND_SNAP, 0, ms);
+            }
+        }
         break;
-    case SOUND_GLUG:
-        start_sine(&SOUND_GLUG_VOICE_A, SOUND_GLUG_VOICE_A.hz);
-        schedule(SOUND_GLUG_B, 0, GLUG_GAP_MS);
+    case SOUND_WHALE:                   /* radius: the note; 0 starts a song */
+        start_sine(&WHALE_NOTE[radius], WHALE_NOTE[radius].hz, 0);
+        if (radius == 0)
+            for (int k = 1; k < WHALE_NOTES; k++)
+                schedule(SOUND_WHALE, k, WHALE_GAP_MS[k]);
         break;
-    case SOUND_GLUG_B:
-        start_sine(&SOUND_GLUG_VOICE_B, SOUND_GLUG_VOICE_B.hz);
+    case SOUND_FEED:                    /* a few soft plinks as flakes land */
+        start_sine(&SOUND_FEED_VOICE, SOUND_FEED_VOICE.hz, 1);
+        if (radius == 0) {
+            schedule(SOUND_FEED, 1, 70);
+            schedule(SOUND_FEED, 1, 150);
+            schedule(SOUND_FEED, 1, 260);
+        }
         break;
     }
 }
@@ -199,6 +229,10 @@ void sound_event(int kind, int radius)
             radius = BUBBLE_R_MAX;
         play(kind, radius);
         break;
+    case SOUND_FEED:
+        if (settings_count(ROW_SND_PLOPS))
+            play(SOUND_FEED, 0);
+        break;
     }
 }
 
@@ -218,17 +252,17 @@ void sound_preview(int row)
         play(SOUND_BLOOP, PREVIEW_BUBBLE_R);
         schedule(SOUND_PIP, PREVIEW_BUBBLE_R, PREVIEW_PIP_GAP_MS);
         break;
-    case ROW_SND_FILTER:
-        preview_filter = ms_to_samples(BED_PREVIEW_MS);
+    case ROW_SND_SURF:
+        preview_filter = ms_to_samples(2 * BED_PREVIEW_MS);
         break;
     case ROW_SND_SWISH:
         preview_swish = ms_to_samples(BED_PREVIEW_MS);
         break;
-    case ROW_SND_DRIP:
-        play(SOUND_DRIP, 0);
+    case ROW_SND_SNAP:
+        play(SOUND_SNAP, 1);
         break;
-    case ROW_SND_GLUG:
-        play(SOUND_GLUG, 0);
+    case ROW_SND_WHALE:
+        play(SOUND_WHALE, 0);
         break;
     }
 }
@@ -252,17 +286,17 @@ static void run_timers(int n)
     if (preview_swish > 0)
         preview_swish -= n;
 
-    t_drip -= n;
-    if (t_drip <= 0) {
-        rearm(&t_drip, DRIP_MIN_MS, DRIP_MAX_MS);
-        if (settings_count(ROW_SND_DRIP))
-            play(SOUND_DRIP, 0);
+    t_snap -= n;
+    if (t_snap <= 0) {
+        rearm(&t_snap, SNAP_MIN_MS, SNAP_MAX_MS);
+        if (settings_count(ROW_SND_SNAP) && settings_count(ROW_SHRIMP))
+            play(SOUND_SNAP, 1);
     }
-    t_glug -= n;
-    if (t_glug <= 0) {
-        rearm(&t_glug, GLUG_MIN_MS, GLUG_MAX_MS);
-        if (settings_count(ROW_SND_GLUG))
-            play(SOUND_GLUG, 0);
+    t_whale -= n;
+    if (t_whale <= 0) {
+        rearm(&t_whale, WHALE_MIN_MS, WHALE_MAX_MS);
+        if (settings_count(ROW_SND_WHALE))
+            play(SOUND_WHALE, 0);
     }
 }
 
@@ -279,7 +313,7 @@ static void bed_levels(int32_t *filter, int32_t *swish)
 
     lfo1 = (uint16_t)(lfo1 + FILTER_LFO1);
     lfo2 = (uint16_t)(lfo2 + FILTER_LFO2);
-    *filter = (settings_count(ROW_SND_FILTER) || preview_filter > 0)
+    *filter = (settings_count(ROW_SND_SURF) || preview_filter > 0)
               ? FILTER_LEVEL * amount / 256 : 0;
 
     int strength = cur_target;
@@ -330,6 +364,11 @@ static void make_chunk(int n)
             if (v->rise_left > 0) {
                 v->step = (uint32_t)((int32_t)v->step + v->step_rise);
                 v->rise_left--;
+            }
+            if (v->attack_left > 0) {
+                v->level += v->attack_step;
+                v->attack_left--;
+                continue;
             }
             v->level = (v->level * v->decay) >> 15;     /* fits 32 bits */
             if (v->level < SOUND_END_LEVEL)

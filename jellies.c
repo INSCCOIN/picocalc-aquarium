@@ -19,6 +19,8 @@
 #include "aquarium_const.h"
 #include "fixmath.h"
 #include "jellies.h"
+#include "light.h"
+#include "world.h"
 #include "render.h"
 #include "settings.h"
 #include "sprite.h"
@@ -71,9 +73,9 @@ static int base_y(const Jelly *j, int frame)
     return (int)(j->y >> 8) + JELLY_PULSE[frame][2];
 }
 
-static void mark_box(int xi, int yi, int view_x)
+static void mark_box(int xi, int yi)
 {
-    rd_dirty_rect(xi - JELLY_BOX_HX - view_x, yi - JELLY_BOX_UP,
+    rd_dirty_world(xi - JELLY_BOX_HX, yi - JELLY_BOX_UP,
                   2 * JELLY_BOX_HX + 1, JELLY_BOX_UP + JELLY_BOX_DOWN);
 }
 
@@ -91,11 +93,11 @@ static void new_plan(Jelly *j)
                           rnd_range(JELLY_SPEED_MIN, JELLY_SPEED_MAX));
 }
 
-static void spawn(Jelly *j, int view_x)
+static void spawn(Jelly *j)
 {
     int frame;
 
-    j->x = (int32_t)rnd_range(2 * JELLY_EDGE, WORLD_W - 2 * JELLY_EDGE) * 256;
+    j->x = (int32_t)rnd_range(0, WORLD_W - 1) * 256;
     j->y = (int32_t)rnd_range(JELLY_Y_MIN, JELLY_Y_MAX) * 256;
     j->phase = (uint16_t)rnd_range(0, JELLY_PULSE_TICKS - 1);
     new_plan(j);
@@ -104,10 +106,10 @@ static void spawn(Jelly *j, int view_x)
     j->kx = (int16_t)(j->x >> 8);
     j->ky = (int16_t)base_y(j, frame);
     j->kframe = (uint8_t)frame;
-    mark_box(j->kx, j->ky, view_x);
+    mark_box(j->kx, j->ky);
 }
 
-void jellies_apply_settings(int view_x)
+void jellies_apply_settings(void)
 {
     int n = settings_count(ROW_JELLY);
     int det = settings_detail(ROW_JELLY);
@@ -115,7 +117,7 @@ void jellies_apply_settings(int view_x)
     if (det != detail) {
         for (int i = 0; i < JELLY_MAX; i++)
             if (jellies[i].live)
-                mark_box(jellies[i].kx, jellies[i].ky, view_x);
+                mark_box(jellies[i].kx, jellies[i].ky);
         detail = det;
         sprites_forget();
     }
@@ -123,9 +125,9 @@ void jellies_apply_settings(int view_x)
         Jelly *j = &jellies[i];
 
         if (i < n && !j->live) {
-            spawn(j, view_x);
+            spawn(j);
         } else if (i >= n && j->live) {
-            mark_box(j->kx, j->ky, view_x);
+            mark_box(j->kx, j->ky);
             j->live = 0;
         }
     }
@@ -134,7 +136,7 @@ void jellies_apply_settings(int view_x)
 /* ===================================================================== */
 /*  One tick                                                              */
 /* ===================================================================== */
-void jellies_update(int view_x)
+void jellies_update(void)
 {
     for (int i = 0; i < JELLY_MAX; i++) {
         Jelly *j = &jellies[i];
@@ -148,12 +150,7 @@ void jellies_update(int view_x)
             new_plan(j);
 
         j->phase = (uint16_t)((j->phase + 1) % JELLY_PULSE_TICKS);
-        j->x += j->vx;
-        xi = (int)(j->x >> 8);
-        if (xi < JELLY_EDGE || xi > WORLD_W - JELLY_EDGE) {
-            j->x = (int32_t)clamp(xi, JELLY_EDGE, WORLD_W - JELLY_EDGE) * 256;
-            j->vx = (int16_t)-j->vx;
-        }
+        j->x = wrap_x256(j->x + j->vx);
         want = clamp((int)(((int32_t)j->ty * 256 - j->y) >> 5), -JELLY_VY_MAX,
                      JELLY_VY_MAX);
         j->y += want;
@@ -162,8 +159,8 @@ void jellies_update(int view_x)
         frame = frame_of(j);
         yi = base_y(j, frame);
         if (xi != j->kx || yi != j->ky || frame != j->kframe) {
-            mark_box(j->kx, j->ky, view_x);
-            mark_box(xi, yi, view_x);
+            mark_box(j->kx, j->ky);
+            mark_box(xi, yi);
             j->kx = (int16_t)xi;
             j->ky = (int16_t)yi;
             j->kframe = (uint8_t)frame;
@@ -174,9 +171,11 @@ void jellies_update(int view_x)
 /* ===================================================================== */
 /*  Drawing                                                               */
 /* ===================================================================== */
-static void draw_jelly_at(Canvas *c, int cx, int by, int frame, int look)
+static void draw_jelly_at(Canvas *c, int cx, int by, int frame, int look,
+                          int glow)
 {
     const JellyLook *lk = &JELLY_LOOK[look];
+    uint16_t tent = glow ? JELLY_GLOW_RIM : lk->tent;
     int rx = JELLY_PULSE[frame][0], h = JELLY_PULSE[frame][1];
 
     if (detail >= 2) {                          /* tentacles, behind the bell */
@@ -186,21 +185,25 @@ static void draw_jelly_at(Canvas *c, int cx, int by, int frame, int look)
                          t * JELLY_WAVE_PH_TENT;
                 int dx = (sin_q8(ph) * JELLY_WAVE_AMP) >> 8;
 
+                if (glow && (r & 1))
+                    continue;               /* a dotted, glowing thread   */
                 cv_pixel(c, cx + JELLY_TENT_U[t] * rx / JELLY_BELL_RX_FULL + dx, by + r,
-                         lk->tent);
+                         tent);
             }
     }
     for (int r = 0; r < h; r++) {               /* the bell, base upward       */
         int w = dome_half(rx, h, r);
         uint16_t col = lk->col;
 
-        if (detail >= 3 && r == 0)
+        if (glow)
+            col = r == 0 || r >= h - 1 ? JELLY_GLOW_RIM : lk->hi;
+        else if (detail >= 3 && r == 0)
             col = lk->hi;                       /* a glowing rim               */
         else if (detail >= 3 && r >= h - 2)
             col = lk->hi;                       /* a lighter top               */
         cv_hline(c, cx - w, by - r, 2 * w + 1, col);
     }
-    if (detail >= 3)                            /* a darker patch inside       */
+    if (detail >= 3 && !glow)                   /* a darker patch inside       */
         cv_hline(c, cx - rx / 2, by - h / 2, rx + 1, lk->lo);
 }
 
@@ -222,13 +225,13 @@ static void bake_jelly(Canvas *c, int cx, int cy, const void *arg)
 {
     const JellyBake *b = arg;
 
-    draw_jelly_at(c, cx, cy, b->frame, b->look);
+    draw_jelly_at(c, cx, cy, b->frame, b->look, 0);
 }
 
-static void draw_jelly(Canvas *c, const Jelly *j, int slot, int view_x)
+static void draw_jelly(Canvas *c, const Jelly *j, int slot, int shift)
 {
     int look = slot % JELLY_LOOKS;
-    int cx = j->kx - view_x;
+    int cx = j->kx + shift;
 
     if (settings_count(ROW_ART) == ART_SPRITES) {
         uint16_t *off = &sprite_off[look][j->kframe];
@@ -244,20 +247,30 @@ static void draw_jelly(Canvas *c, const Jelly *j, int slot, int view_x)
             return;
         }
     }
-    draw_jelly_at(c, cx, j->ky, j->kframe, look);
+    draw_jelly_at(c, cx, j->ky, j->kframe, look, 0);
 }
 
-void jellies_compose(Canvas *c, int view_x)
+/* pass 0 is in the water, before the light is tinted; pass 1 comes after it,
+ * for the jellies that glow at night (their light is their own) */
+void jellies_compose(Canvas *c, int shift, int glow_pass)
 {
+    int night = light_is_night();
+
     for (int i = 0; i < JELLY_MAX; i++) {
         const Jelly *j = &jellies[i];
-        int cx = j->kx - view_x;
+        int cx = j->kx + shift;
+        int glows = night && JELLY_LOOK[i % JELLY_LOOKS].glows;
 
         if (!j->live)
             continue;
         if (!cv_overlaps(c, cx - JELLY_BOX_HX, j->ky - JELLY_BOX_UP,
                          cx + JELLY_BOX_HX, j->ky + JELLY_BOX_DOWN))
             continue;
-        draw_jelly(c, j, i, view_x);
+        if (glows != glow_pass)
+            continue;
+        if (glows)
+            draw_jelly_at(c, cx, j->ky, j->kframe, i % JELLY_LOOKS, 1);
+        else
+            draw_jelly(c, j, i, shift);
     }
 }

@@ -31,6 +31,21 @@ bool plat_battery(int *percent, bool *charging)
     return false;
 }
 
+/* a PC has no second core to hand blocks to: they are sent at once */
+int plat_core2_start(void)
+{
+    return 0;
+}
+
+void plat_blit_async(const uint16_t *pixels, int x, int y, int w, int h)
+{
+    plat_blit(pixels, x, y, w, h);
+}
+
+void plat_blit_wait(void)
+{
+}
+
 uint32_t plat_now_us(void)
 {
     return time_us_32();

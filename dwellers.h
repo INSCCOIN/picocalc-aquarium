@@ -19,8 +19,10 @@
 #include "render.h"
 
 void dwellers_reseed(uint32_t seed);
-void dwellers_apply_settings(int view_x);       /* call after a setting changed */
-void dwellers_update(int view_x);               /* one tick                     */
-void dwellers_compose(Canvas *c, int view_x);
+void dwellers_apply_settings(void);             /* call after a setting changed */
+void dwellers_update(void);                     /* one tick                     */
+void dwellers_compose(Canvas *c, int shift);
+void dwellers_startle(int x, int y, int radius);
+void dwellers_life_second(void);                /* life mode: snail eggs        */
 
 #endif /* DWELLERS_H */

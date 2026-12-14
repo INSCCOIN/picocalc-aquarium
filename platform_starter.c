@@ -51,9 +51,12 @@ int plat_key_poll(int *code, int *down)
         case KEY_ENTER: *code = PK_ENTER; break;
         case KEY_ESC:   *code = PK_ESC;   break;
         case KEY_TAB:   *code = PK_TAB;   break;
+        case KEY_BACKSPACE: *code = PK_BKSP; break;
+        case KEY_DEL:   *code = PK_DEL;   break;
         case KEY_F1:    *code = PK_F1;    break;
         case KEY_F2:    *code = PK_F2;    break;
         case KEY_F3:    *code = PK_F3;    break;
+        case KEY_F4:    *code = PK_F4;    break;
         case KEY_F5:    *code = PK_F5;    break;
         default:
             if (k >= 0x80)              /* some other special key: unused */

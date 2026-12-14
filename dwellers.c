@@ -24,6 +24,9 @@
 #include "settings.h"
 #include "sprite.h"
 #include "tank.h"
+#include "food.h"
+#include "life.h"
+#include "world.h"
 
 enum { MODE_WALK, MODE_REST, MODE_DART };
 
@@ -89,12 +92,12 @@ static int frame_of(const Dweller *d, int kind)
     return (d->phase / SHRIMP_FRAME_TICKS) & 1;
 }
 
-static void mark_box(int kind, int xi, int yi, int view_x)
+static void mark_box(int kind, int xi, int yi)
 {
     int hx, h;
 
     box_of(kind, &hx, &h);
-    rd_dirty_rect(xi - hx - view_x, yi - h, 2 * hx + 1, h + 3);
+    rd_dirty_world(xi - hx, yi - h, 2 * hx + 1, h + 3);
 }
 
 /* ===================================================================== */
@@ -137,9 +140,9 @@ static void plan_shrimp(Dweller *d)
 /* ===================================================================== */
 /*  Settings                                                              */
 /* ===================================================================== */
-static void spawn(Dweller *d, int kind, int view_x)
+static void spawn(Dweller *d, int kind)
 {
-    d->x = (int32_t)rnd_range(2 * DWELLER_EDGE, WORLD_W - 2 * DWELLER_EDGE) * 256;
+    d->x = (int32_t)rnd_range(0, WORLD_W - 1) * 256;
     d->f = (rnd() & 1) ? 1 : -1;
     d->vx = 0;
     d->mode = MODE_REST;
@@ -152,10 +155,10 @@ static void spawn(Dweller *d, int kind, int view_x)
     d->ky = (int16_t)foot_y(d);
     d->kframe = 0;
     d->kf = d->f;
-    mark_box(kind, d->kx, d->ky, view_x);
+    mark_box(kind, d->kx, d->ky);
 }
 
-void dwellers_apply_settings(int view_x)
+void dwellers_apply_settings(void)
 {
     for (int kind = 0; kind < DWELLER_KINDS; kind++) {
         int n = settings_count(DWELLER_ROW[kind]);
@@ -165,7 +168,7 @@ void dwellers_apply_settings(int view_x)
             for (int i = 0; i < DWELLER_SLOTS[kind]; i++) {
                 const Dweller *d = &dwellers[DWELLER_FIRST[kind] + i];
                 if (d->live)
-                    mark_box(kind, d->kx, d->ky, view_x);
+                    mark_box(kind, d->kx, d->ky);
             }
             details[kind] = det;
             sprites_forget();
@@ -174,9 +177,9 @@ void dwellers_apply_settings(int view_x)
             Dweller *d = &dwellers[DWELLER_FIRST[kind] + i];
 
             if (i < n && !d->live) {
-                spawn(d, kind, view_x);
+                spawn(d, kind);
             } else if (i >= n && d->live) {
-                mark_box(kind, d->kx, d->ky, view_x);
+                mark_box(kind, d->kx, d->ky);
                 d->live = 0;
             }
         }
@@ -186,7 +189,7 @@ void dwellers_apply_settings(int view_x)
 /* ===================================================================== */
 /*  One tick                                                              */
 /* ===================================================================== */
-static void step(Dweller *d, int kind, int view_x)
+static void step(Dweller *d, int kind)
 {
     int xi, yi, frame;
 
@@ -212,13 +215,29 @@ static void step(Dweller *d, int kind, int view_x)
         }
     }
 
-    d->x += d->vx;
-    xi = (int)(d->x >> 8);
-    if (xi < DWELLER_EDGE || xi > WORLD_W - DWELLER_EDGE) {
-        d->x = (int32_t)clamp(xi, DWELLER_EDGE, WORLD_W - DWELLER_EDGE) * 256;
-        d->f = (int8_t)-d->f;
-        d->vx = (int16_t)-d->vx;
+    /* food on the sand nearby: crawl to it and eat it */
+    if (d->mode != MODE_DART && (d->phase & 7) == 0) {
+        int fx, fy, x0 = (int)(d->x >> 8);
+        int i = food_nearest(x0, foot_y(d), FOOD_SEE_FLOOR, 1, &fx, &fy);
+
+        if (i >= 0) {
+            int dx = wrap_dx(x0, fx);
+
+            if (iabs(dx) <= 2) {
+                food_eat(i);
+                d->vx = 0;
+            } else {
+                d->f = dx > 0 ? 1 : -1;
+                d->vx = (int16_t)(d->f * CRAWL_SEEK_SPEED);
+                d->mode = MODE_WALK;
+                if (d->timer < 20)
+                    d->timer = 20;
+            }
+        }
     }
+    if (d->vx == 0 && (rnd() & 15) == 0)
+        d->phase++;                         /* so it looks for food now and then */
+    d->x = wrap_x256(d->x + d->vx);
     if (d->vx != 0)
         d->phase++;
 
@@ -226,8 +245,8 @@ static void step(Dweller *d, int kind, int view_x)
     yi = foot_y(d);
     frame = frame_of(d, kind);
     if (xi != d->kx || yi != d->ky || frame != d->kframe || d->f != d->kf) {
-        mark_box(kind, d->kx, d->ky, view_x);       /* where it was          */
-        mark_box(kind, xi, yi, view_x);             /* where it is           */
+        mark_box(kind, d->kx, d->ky);       /* where it was          */
+        mark_box(kind, xi, yi);             /* where it is           */
         d->kx = (int16_t)xi;
         d->ky = (int16_t)yi;
         d->kframe = (uint8_t)frame;
@@ -235,14 +254,14 @@ static void step(Dweller *d, int kind, int view_x)
     }
 }
 
-void dwellers_update(int view_x)
+void dwellers_update(void)
 {
     for (int kind = 0; kind < DWELLER_KINDS; kind++)
         for (int i = 0; i < DWELLER_SLOTS[kind]; i++) {
             Dweller *d = &dwellers[DWELLER_FIRST[kind] + i];
 
             if (d->live)
-                step(d, kind, view_x);
+                step(d, kind);
         }
 }
 
@@ -371,9 +390,9 @@ static void bake_dweller(Canvas *c, int cx, int cy, const void *arg)
 }
 
 static void draw_dweller(Canvas *c, const Dweller *d, int kind, int det,
-                         int view_x)
+                         int shift)
 {
-    int cx = (int)(d->x >> 8) - view_x;
+    int cx = (int)(d->x >> 8) + shift;
     int variant = kind == DW_SHRIMP ? frame_of(d, kind) + (d->hop ? 2 : 0) : 0;
 
     if (settings_count(ROW_ART) == ART_SPRITES) {
@@ -397,22 +416,122 @@ static void draw_dweller(Canvas *c, const Dweller *d, int kind, int det,
         draw_shrimp_at(c, cx, d->ky, d->f, det, variant & 1, variant >> 1);
 }
 
-void dwellers_compose(Canvas *c, int view_x)
+/* ===================================================================== */
+/*  Snail eggs (life mode) and a tap                                      */
+/* ===================================================================== */
+typedef struct { int16_t x, y; uint16_t secs; uint8_t live; } Egg;
+
+static Egg      eggs[EGGS_MAX];
+static uint16_t egg_secs;
+
+static void mark_egg(const Egg *e)
 {
+    rd_dirty_world(e->x - 4, e->y - 4, 9, 6);
+}
+
+void dwellers_life_second(void)
+{
+    int snails = settings_count(ROW_SNAILS);
+
+    for (int i = 0; i < EGGS_MAX; i++) {
+        Egg *e = &eggs[i];
+
+        if (!e->live || ++e->secs < SNAIL_HATCH_SECS)
+            continue;
+        e->live = 0;
+        mark_egg(e);
+        if (snails < SNAILS_MAX) {
+            Dweller *d = &dwellers[DWELLER_FIRST[DW_SNAIL] + snails];
+
+            settings_set_count(ROW_SNAILS, ++snails);
+            spawn(d, DW_SNAIL);
+            d->x = (int32_t)e->x << 8;
+            d->kx = e->x;
+            d->ky = (int16_t)foot_y(d);
+            mark_box(DW_SNAIL, d->kx, d->ky);
+            life_notice("SNAIL EGGS HATCHED!");
+        }
+    }
+    if (snails == 0 || snails >= SNAILS_MAX || ++egg_secs < SNAIL_EGG_SECS)
+        return;
+    egg_secs = (uint16_t)rnd_range(0, SNAIL_EGG_SECS / 3);
+    for (int i = 0; i < EGGS_MAX; i++) {
+        Egg *e = &eggs[i];
+
+        if (e->live)
+            continue;
+        const Dweller *d = &dwellers[DWELLER_FIRST[DW_SNAIL] + (int)(rnd() % (uint32_t)snails)];
+
+        if (!d->live)
+            return;
+        e->x = (int16_t)wrap_x((int)(d->x >> 8) - d->f * 10);
+        e->y = (int16_t)(tank_sand_top(e->x) + 1);
+        e->secs = 0;
+        e->live = 1;
+        mark_egg(e);
+        life_notice("A SNAIL LAID EGGS");
+        return;
+    }
+}
+
+static void eggs_compose(Canvas *c, int shift)
+{
+    static const int8_t DOT[5][2] = { {-2,0}, {0,0}, {2,0}, {-1,-2}, {1,-2} };
+
+    for (int i = 0; i < EGGS_MAX; i++) {
+        const Egg *e = &eggs[i];
+
+        if (!e->live)
+            continue;
+        for (int k = 0; k < 5; k++)
+            cv_ellipse(c, e->x + shift + DOT[k][0], e->y - 1 + DOT[k][1], 1, 1, COL_EGG);
+    }
+}
+
+void dwellers_startle(int x, int y, int radius)
+{
+    (void)y;
+    for (int kind = 0; kind < DWELLER_KINDS; kind++)
+        for (int i = 0; i < DWELLER_SLOTS[kind]; i++) {
+            Dweller *d = &dwellers[DWELLER_FIRST[kind] + i];
+            int dx;
+
+            if (!d->live)
+                continue;
+            dx = wrap_dx(x, (int)(d->x >> 8));
+            if (iabs(dx) >= radius)
+                continue;
+            if (kind == DW_SNAIL) {
+                d->vx = 0;                      /* into its shell: still  */
+                d->timer = (uint16_t)rnd_range(90, 200);
+            } else if (d->mode != MODE_DART) {
+                d->f = dx >= 0 ? 1 : -1;        /* darts away             */
+                d->mode = MODE_DART;
+                d->dart = 0;
+                d->dart_len = (uint8_t)rnd_range(SHRIMP_DART_MIN, SHRIMP_DART_MAX);
+                d->vx = (int16_t)(d->f * SHRIMP_DART_SPEED);
+                d->timer = (uint16_t)(d->dart_len + SHRIMP_AFTER_MIN);
+            }
+        }
+}
+
+void dwellers_compose(Canvas *c, int shift)
+{
+    eggs_compose(c, shift);
     for (int kind = 0; kind < DWELLER_KINDS; kind++) {
         int det = details[kind];
 
         for (int i = 0; i < DWELLER_SLOTS[kind]; i++) {
             const Dweller *d = &dwellers[DWELLER_FIRST[kind] + i];
             int hx, h;
-            int cx = (int)(d->x >> 8) - view_x;
+            int cx = (int)(d->x >> 8) + shift;
 
             if (!d->live)
                 continue;
             box_of(kind, &hx, &h);
             if (!cv_overlaps(c, cx - hx, d->ky - h, cx + hx, d->ky + 2))
                 continue;
-            draw_dweller(c, d, kind, det, view_x);
+            draw_dweller(c, d, kind, det, shift);
         }
     }
 }

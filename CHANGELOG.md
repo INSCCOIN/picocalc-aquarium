@@ -1,10 +1,68 @@
 # Changelog
 
-All notable changes to PicoCalc Aquarium.
+All notable changes to PicoCalc Ocean (formerly PicoCalc Aquarium).
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/);
 the version here matches the `VERSION` define in `aquarium_const.h`.
 
 ## [Unreleased]
+
+## [0.02A] - 2026-12-14
+
+The aquarium becomes an ocean.
+
+### Added
+- A world six screens wide and two deep (1920 x 640) that wraps round
+  sideways; the arrow keys move the view both ways.
+- A surface with waves and ripples, a sky, and light that fades with depth.
+- A day and night cycle: dusk, night (stars, a moon, glowing jellyfish and
+  motes) and dawn. The day lasts 5, 10, 30 or 60 minutes, or holds still.
+  `N` jumps to the next time of day.
+- Marine snow: motes that drift down, some glowing at night.
+- Feeding (`F`): flakes land at the surface or over the view and sink. Fish
+  chase them, and crabs, snails and shrimp eat what reaches the sand.
+- Tapping the glass (`Space`) startles whatever is near.
+- Following (`C` / `X`): the view follows a fish or a sea turtle.
+- New fish:
+  - sardines and chromis (schools);
+  - clownfish that keep to their anemones;
+  - blue and yellow tangs, angelfish, butterflyfish, parrotfish, groupers;
+  - pufferfish that puff up when startled;
+  - reef sharks that the other fish avoid.
+- New animals:
+  - seahorses that hold on to kelp and seagrass;
+  - moray eels that live in the shipwreck;
+  - sea turtles that go up to breathe;
+  - hermit crabs;
+  - blennies that hop from rock to rock.
+- A new sea floor: kelp, seagrass, sea fans, anemones, brain and branch coral,
+  rocks, a shipwreck and vents.
+- Edit mode (`E`): add and take away items on the sea floor, and save the
+  layout to `OCEAN.LAY`.
+- Life mode (optional, off by default):
+  - hunger, happiness, growing up, young ones, old age and snail eggs;
+  - its state is kept in `OCEAN.LIF`.
+- Hand-made pixel art (the new Pixel art style, now the default). It can be
+  replaced with your own drawings in `OCEANART.TXT` on the SD card.
+- 16 x 16 tiles as a setting beside 32 x 32.
+- The RP2350 and RP2040 second core sends the tiles to the LCD while the first
+  core composes the next run.
+- The status box shows the tile size, the core and the time of day.
+- New sounds: ocean surf, snapping shrimp, whale song and feeding plinks.
+- A fourth settings page (`F4`, the world).
+- `L` on the splash panel loads the settings, layout, pixel art and life state.
+- GitHub Actions builds the RP2040 and RP2350 `.uf2` files and the Linux and
+  Windows programs, and attaches them to a release for a `v` tag.
+
+### Changed
+- The tetras, rasboras, angelfish, goldfish and catfish have become ocean fish.
+- The castle is now a shipwreck, the air stones are vents, and the plants are
+  kelp, seagrass and coral.
+- Files are now `OCEAN.CFG` and `OCEAnnnn.BMP`.
+- Builds are named `ocean-RP2040.uf2`, `ocean-RP2350.uf2`, `ocean-Linux` and
+  `ocean-Windows.exe`.
+
+### Removed
+- The filter trickle, drip and glug sounds.
 
 ## [0.01A] - 2026-12-09
 

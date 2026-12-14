@@ -97,3 +97,29 @@ to 294 for the bottom right if the top rows cannot be seen).
 
 Each stage ends with a description of the change; nothing is built or flashed
 until you say so.
+
+## The ocean (0.02A)
+
+Done:
+
+- **World:** 1920 x 640 that wraps round sideways. A canvas is in world
+  coordinates, and near the seam things are also drawn a world's width to the
+  side.
+- **Tiles:** 16 or 32 pixels, chosen at run time.
+- **Second core:** while it is on, one run of tiles is sent to the LCD on
+  core 1 while core 0 composes the next (two run buffers).
+- **Light:** applied after the sea is composed, as a tint per band of rows from
+  tables worked out when the light changes. Emissive things are drawn after it.
+- **Sea floor:** a layout list of items (kind, variant, layer, x). The settings
+  count says how many of each kind are shown, and edit mode changes the list.
+- **New modules:**
+  - `critters.c` holds the animals with ways of their own;
+  - `life.c` holds life mode;
+  - `art.c` holds the pixel art and the user's `OCEANART.TXT`;
+  - `food.c`, `motes.c`, `light.c`, `layout.c` and `edit.c` hold the rest.
+
+Ideas for later:
+
+- Sound on the PC builds.
+- More pixel art.
+- Schools that split round the sharks.

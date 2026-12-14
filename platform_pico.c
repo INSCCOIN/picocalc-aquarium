@@ -12,6 +12,7 @@
 #include "hardware/pwm.h"
 #include "hardware/dma.h"
 #include "hardware/clocks.h"
+#include "pico/multicore.h"
 
 #include "filesystem.h"     /* fs_init() and FatFs (picocalc-text-starter, Blair Leduc) */
 #include "hardware/gpio.h"
@@ -41,6 +42,58 @@ uint32_t plat_now_us(void)
 void plat_sleep_ms(uint32_t ms)
 {
     sleep_ms(ms);
+}
+
+/* ===================================================================== */
+/*  The second core: it sends blocks of pixels to the LCD while the first */
+/*  draws the next one. The LCD is on its own SPI bus (the SD card has    */
+/*  the other), and nothing else touches it while a block is in flight.   */
+/* ===================================================================== */
+static const uint16_t *volatile job_px;
+static volatile int job_x, job_y, job_w, job_h;
+static bool core2_on, job_busy;
+
+static void core2_main(void)
+{
+    for (;;) {
+        (void)multicore_fifo_pop_blocking();        /* a block is ready   */
+        plat_blit(job_px, job_x, job_y, job_w, job_h);
+        multicore_fifo_push_blocking(1);            /* it has been sent   */
+    }
+}
+
+int plat_core2_start(void)
+{
+    if (!core2_on) {
+        multicore_launch_core1(core2_main);
+        core2_on = true;
+    }
+    return 1;
+}
+
+void plat_blit_wait(void)
+{
+    if (job_busy) {
+        (void)multicore_fifo_pop_blocking();
+        job_busy = false;
+    }
+}
+
+void plat_blit_async(const uint16_t *pixels, int x, int y, int w, int h)
+{
+    if (!core2_on) {
+        plat_blit(pixels, x, y, w, h);
+        return;
+    }
+    plat_blit_wait();
+    job_px = pixels;
+    job_x = x;
+    job_y = y;
+    job_w = w;
+    job_h = h;
+    job_busy = true;
+    __dmb();
+    multicore_fifo_push_blocking(0);
 }
 
 /* ===================================================================== */

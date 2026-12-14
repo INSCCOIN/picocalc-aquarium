@@ -1,4 +1,4 @@
-# PicoCalc Aquarium  (by Thomas Dzubin)
+# PicoCalc Ocean, grown from the PicoCalc Aquarium (by Thomas Dzubin)
 #
 # Reuses the drivers from ./picocalc-text-starter-main (lcd, southbridge, SD card),
 # which is picocalc-text-starter by Blair Leduc, plus the Raspberry Pi Pico SDK.
@@ -68,6 +68,14 @@ add_executable(picocalc-aquarium
     dwellers.c
     jellies.c
     sprite.c
+    light.c
+    motes.c
+    food.c
+    layout.c
+    critters.c
+    life.c
+    art.c
+    edit.c
     battery.c
     settings.c
     panel.c
@@ -84,7 +92,7 @@ add_executable(picocalc-aquarium
     ${STARTER}/drivers/font-5x10.c
 )
 
-pico_set_program_name(picocalc-aquarium "picocalc-aquarium")
+pico_set_program_name(picocalc-aquarium "picocalc-ocean")
 
 # The program version comes from the VERSION line in aquarium_const.h, so it is
 # written down in one place only (a change there re-runs CMake).
@@ -126,8 +134,8 @@ if (TARGET hardware_powman)
     target_link_libraries(picocalc-aquarium hardware_powman)
 endif()
 
-# The chip is part of every output file name (aquarium-RP2040.uf2 /
-# aquarium-RP2350.uf2, and the matching .elf/.bin/.hex), so a downloaded file
+# The chip is part of every output file name (ocean-RP2040.uf2 /
+# ocean-RP2350.uf2, and the matching .elf/.bin/.hex), so a downloaded file
 # always says which board it was built for.
 if(PICO_PLATFORM MATCHES "^rp2040")
     set(CHIP_NAME RP2040)
@@ -136,7 +144,7 @@ elseif(PICO_PLATFORM MATCHES "^rp2350")
 else()
     set(CHIP_NAME ${PICO_PLATFORM})
 endif()
-set_target_properties(picocalc-aquarium PROPERTIES OUTPUT_NAME aquarium-${CHIP_NAME})
+set_target_properties(picocalc-aquarium PROPERTIES OUTPUT_NAME ocean-${CHIP_NAME})
 
 pico_add_extra_outputs(picocalc-aquarium)
 

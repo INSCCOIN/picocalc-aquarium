@@ -1,30 +1,36 @@
 /*
- * tank.c - the aquarium: background (water, surface, sand), the water
- * current, the bubbler and its bubbles; it runs the fish (fish.c) and the
- * plants (plants.c) too. See tank.h.
+ * tank.c - the ocean: background (sky, surface, water, sand), the water
+ * current, the vents and their bubbles, the view and following, and the
+ * order everything is drawn in. See tank.h.
  *
- * The world is WORLD_W pixels wide and as tall as the screen; view_x is the
- * world x of the screen's left edge. A moving thing marks the screen tiles
- * under its old and new boxes dirty (mark_world), and tank_compose() draws
- * whatever lies inside the canvas it is handed.
+ * The world is WORLD_W x WORLD_H pixels and wraps round sideways. A canvas
+ * is in world coordinates (render.h); near the seam, things are drawn at
+ * their place and a world's width to the side (shift), so they come into
+ * view from either side.
  *
  * All arithmetic is integer. Positions of moving things are in 1/256 pixel.
  *
- * Author: Thomas Dzubin
+ * Author: Thomas Dzubin (the aquarium); the ocean rework builds on it.
  */
 #include <stdint.h>
 
 #include "aquarium_const.h"
+#include "critters.h"
 #include "decor.h"
 #include "dwellers.h"
-#include "jellies.h"
 #include "fish.h"
 #include "fixmath.h"
+#include "food.h"
+#include "jellies.h"
+#include "light.h"
+#include "motes.h"
+#include "platform.h"
 #include "plants.h"
 #include "render.h"
 #include "settings.h"
 #include "sound.h"
 #include "tank.h"
+#include "world.h"
 
 typedef struct {
     int32_t x, y;       /* world position, 1/256 pixel                  */
@@ -34,22 +40,28 @@ typedef struct {
     uint8_t live;
 } Bubble;
 
-static Bubble   bubbles[BUBBLES_MAX];
-static int      bubble_count;           /* bubbles in the water now        */
-static int      view_x = VIEW_START_X;
+typedef struct {
+    int16_t x;          /* world x of the middle                        */
+    uint8_t age;        /* ticks since it began; RIPPLE_LIFE: gone      */
+} Ripple;
 
-/* the settings as the tank last applied them (-1: not applied yet) */
-static int      stone_count = -1;
-static int      stone_detail = -1;
+static Bubble   bubbles[BUBBLES_MAX];
+static int      bubble_count;
+static Ripple   ripples[RIPPLES_MAX];
+static int      view_x = VIEW_START_X, view_y = VIEW_START_Y;
+static int      follow = -1;            /* what the view follows, -1: none */
+
 static int      bubble_target;          /* wanted in the water at a time   */
 static int      bubble_detail = -1;
 static int      current_scale;          /* 256 is the tuned current        */
 static int      spawn_acc;              /* 1/256 of a bubble owed          */
-static int      next_stone;             /* the stone that blows next       */
+static int      next_vent;              /* the vent that blows next        */
+static int      waves_on = -1, waves_detail;
+static uint32_t wave_t;                 /* the waves' clock                */
 static uint32_t tick_count;
 static uint32_t rng_state = 1;
 
-static uint16_t water_row[VIEW_H];      /* water colour of each screen row  */
+static uint16_t water_row[WORLD_H];     /* water colour of each world row   */
 static uint8_t  sand_off[WORLD_W];      /* sand top, rows below SAND_MIN_Y  */
 
 /* ===================================================================== */
@@ -57,23 +69,22 @@ static uint8_t  sand_off[WORLD_W];      /* sand top, rows below SAND_MIN_Y  */
 /* ===================================================================== */
 static uint32_t rnd(void)
 {
-    rng_state ^= rng_state << 13;
-    rng_state ^= rng_state >> 17;
-    rng_state ^= rng_state << 5;
-    return rng_state;
+    return rng_next(&rng_state);
 }
 
 static int sand_top(int wx)
 {
-    return SAND_MIN_Y + sand_off[wx];
+    return SAND_MIN_Y + sand_off[wrap_x(wx)];
 }
 
-/* sideways push of the water at a world point, 1/256 pixel per tick */
+/* sideways push of the water at a world point, 1/256 pixel per tick; the
+ * phases come round whole along the world, so it joins at the seam */
 static int current_at(int wx, int wy)
 {
-    int p1 = (int)(tick_count / CUR_TIME_DIV1) + wx / CUR_X_DIV1;
-    int p2 = (int)(tick_count / CUR_TIME_DIV2) + wx / CUR_X_DIV2 - wy / CUR_Y_DIV2;
-
+    wx = wrap_x(wx);
+    int p1 = (int)(tick_count / CUR_TIME_DIV1) + wx * CUR_K1 * 256 / WORLD_W;
+    int p2 = (int)(tick_count / CUR_TIME_DIV2) + wx * CUR_K2 * 256 / WORLD_W -
+             wy / CUR_Y_DIV2;
     int c = (sin_q8(p1) * CUR_AMP1 + sin_q8(p2) * CUR_AMP2) >> 8;
 
     return (c * current_scale) >> 8;
@@ -89,30 +100,164 @@ int tank_sand_top(int wx)
     return sand_top(wx);
 }
 
-/* mark a world box (inclusive corners) for redrawing */
-static void mark_world(int x0, int y0, int x1, int y1)
+uint32_t tank_ticks(void)
 {
-    rd_dirty_rect(x0 - view_x, y0, x1 - x0 + 1, y1 - y0 + 1);
+    return tick_count;
 }
 
-static void mark_bubble(const Bubble *b)
+/* ===================================================================== */
+/*  The surface: two rolling sines and the rings of ripples               */
+/* ===================================================================== */
+static int surface_at(int wx)
 {
-    int bx = (int)(b->x >> 8);
-    int by = (int)(b->y >> 8);
-    int r1 = b->r + 1;
+    int y = SURFACE_Y;
 
-    mark_world(bx - r1, by - r1, bx + r1, by + r1);
+    if (waves_on <= 0)
+        return y;
+    wx = wrap_x(wx);
+    y += (sin_q8(wx * WAVE_K1 * 256 / WORLD_W + (int)(wave_t * WAVE_T1)) * WAVE_AMP1 +
+          sin_q8(wx * WAVE_K2 * 256 / WORLD_W - (int)(wave_t * WAVE_T2)) * WAVE_AMP2) >> 8;
+    if (waves_detail >= 2) {
+        for (int i = 0; i < RIPPLES_MAX; i++) {
+            const Ripple *r = &ripples[i];
+            if (r->age >= RIPPLE_LIFE)
+                continue;
+            int d = iabs(wrap_dx(r->x, wx));
+            int rad = r->age * RIPPLE_SPEED;
+            if (iabs(d - rad) <= 1)
+                y -= RIPPLE_AMP * (RIPPLE_LIFE - r->age) / RIPPLE_LIFE;
+        }
+    }
+    return y;
 }
 
-static int stone_y(int i)               /* centre of air stone i           */
+int tank_surface_y(int wx)
 {
-    return sand_top(STONE_X[i]) - STONE_LIFT;
+    return surface_at(wx);
 }
 
-static void mark_stone(int i)
+void tank_ripple(int wx)
 {
-    mark_world(STONE_X[i] - STONE_RX, stone_y(i) - STONE_RY,
-               STONE_X[i] + STONE_RX, stone_y(i) + STONE_RY);
+    if (waves_on <= 0 || waves_detail < 2)
+        return;
+    for (int i = 0; i < RIPPLES_MAX; i++)
+        if (ripples[i].age >= RIPPLE_LIFE) {
+            ripples[i].x = (int16_t)wrap_x(wx);
+            ripples[i].age = 0;
+            return;
+        }
+}
+
+static void mark_surface(void)
+{
+    rd_dirty_world(view_x, SURF_BAND_TOP, VIEW_W, SURF_BAND_BOT - SURF_BAND_TOP + 1);
+}
+
+static void update_surface(void)
+{
+    if (waves_on <= 0)
+        return;
+    if (tick_count % WAVE_RATE == 0) {
+        wave_t++;
+        for (int i = 0; i < RIPPLES_MAX; i++)
+            if (ripples[i].age < RIPPLE_LIFE)
+                ripples[i].age = (uint8_t)(ripples[i].age + WAVE_RATE);
+        if (view_y < SURF_BAND_BOT)
+            mark_surface();
+    }
+}
+
+/* ===================================================================== */
+/*  The view and following                                                */
+/* ===================================================================== */
+static void place_view(int x, int y)
+{
+    view_x = wrap_x(x);
+    view_y = clamp(y, 0, WORLD_H - VIEW_H);
+    rd_set_origin(view_x, view_y);
+    motes_view_moved(view_x, view_y);
+}
+
+void tank_view(int *x, int *y)
+{
+    *x = view_x;
+    *y = view_y;
+}
+
+void tank_set_view(int x, int y)
+{
+    place_view(x, y);
+}
+
+/* where the thing being followed is; 0 if it is gone */
+static int follow_pos(int id, int *x, int *y)
+{
+    if (id < 0)
+        return 0;
+    if (id < FISH_MAX)
+        return fish_pos(id, x, y);
+    return critters_turtle_pos(id - FISH_MAX, x, y);
+}
+
+int tank_follow_next(void)
+{
+    int start = follow;
+
+    for (int k = 0; k < FISH_MAX + TURTLE_MAX; k++) {
+        int id = (start + 1 + k) % (FISH_MAX + TURTLE_MAX);
+        int x, y;
+
+        if (follow_pos(id, &x, &y)) {
+            follow = id;
+            return 1;
+        }
+    }
+    follow = -1;
+    return 0;
+}
+
+void tank_follow_stop(void)
+{
+    follow = -1;
+}
+
+int tank_following(void)
+{
+    return follow >= 0;
+}
+
+const char *tank_follow_name(void)
+{
+    if (follow < 0)
+        return "";
+    if (follow < FISH_MAX)
+        return fish_name(follow);
+    return "SEA TURTLE";
+}
+
+/* keep the followed one inside the middle box of the view */
+static void follow_step(void)
+{
+    int fx, fy;
+
+    if (!follow_pos(follow, &fx, &fy)) {
+        follow = -1;
+        return;
+    }
+    int dx = wrap_dx(view_x + VIEW_W / 2, fx);
+    int dy = fy - (view_y + VIEW_H / 2);
+    int mx = 0, my = 0;
+
+    if (dx > FOLLOW_BOX_X)
+        mx = clamp(dx - FOLLOW_BOX_X, 0, FOLLOW_STEP);
+    else if (dx < -FOLLOW_BOX_X)
+        mx = clamp(dx + FOLLOW_BOX_X, -FOLLOW_STEP, 0);
+    if (dy > FOLLOW_BOX_Y)
+        my = clamp(dy - FOLLOW_BOX_Y, 0, FOLLOW_STEP);
+    else if (dy < -FOLLOW_BOX_Y)
+        my = clamp(dy + FOLLOW_BOX_Y, -FOLLOW_STEP, 0);
+    if (mx || my)
+        place_view(view_x + mx, view_y + my);
 }
 
 /* ===================================================================== */
@@ -127,28 +272,24 @@ void tank_init(uint32_t seed)
 {
     tank_reseed(seed);
 
-    for (int y = 0; y < VIEW_H; y++) {
-        if (y < SURFACE_Y) {
-            water_row[y] = AIR_COL;
-        } else if (y == SURFACE_Y) {
-            water_row[y] = SURFACE_COL;
-        } else if (y <= SURFACE_Y + SURFACE_SHADE_ROWS) {
-            water_row[y] = SURFACE_SHADE;
-        } else {
-            int t = (y - SURFACE_Y) * 255 / (VIEW_H - 1 - SURFACE_Y);
-            water_row[y] = PIX(lerp_channel(WATER_TOP_R, WATER_BOT_R, t),
-                               lerp_channel(WATER_TOP_G, WATER_BOT_G, t),
-                               lerp_channel(WATER_TOP_B, WATER_BOT_B, t));
-        }
+    for (int y = 0; y < WORLD_H; y++) {
+        int t = clamp((y - SURFACE_Y) * 255 / (WORLD_H - 1 - SURFACE_Y), 0, 255);
+
+        water_row[y] = PIX(lerp_channel(WATER_TOP_R, WATER_BOT_R, t),
+                           lerp_channel(WATER_TOP_G, WATER_BOT_G, t),
+                           lerp_channel(WATER_TOP_B, WATER_BOT_B, t));
     }
 
     for (int x = 0; x < WORLD_W; x++) {
-        int swell  = sin_q8(x * SAND_P1_NUM / SAND_P1_DEN) * SAND_A1;
-        int ripple = sin_q8(x * SAND_P2_NUM / SAND_P2_DEN) * SAND_A2;
-        int off = (swell + ripple) >> 8;                /* -(A1+A2)..A1+A2 */
-        sand_off[x] = (uint8_t)(off + SAND_A1 + SAND_A2);
+        int dune   = sin_q8(x * SAND_K1 * 256 / WORLD_W) * SAND_A1;
+        int ripple = sin_q8(x * SAND_K2 * 256 / WORLD_W) * SAND_A2;
+        int off = (dune + ripple) >> 8;
+        sand_off[x] = (uint8_t)clamp(off + SAND_A1 + SAND_A2, 0, 255);
     }
+    for (int i = 0; i < RIPPLES_MAX; i++)
+        ripples[i].age = RIPPLE_LIFE;
 
+    place_view(VIEW_START_X, VIEW_START_Y);
     tank_apply_settings();
 }
 
@@ -158,42 +299,63 @@ void tank_reseed(uint32_t seed)
     fish_reseed(seed);
     dwellers_reseed(seed);
     jellies_reseed(seed);
+    critters_reseed(seed);
+    motes_reseed(seed);
 }
 
 /* ===================================================================== */
 /*  Settings the user can change                                          */
 /* ===================================================================== */
-/* Take the user's settings into the tank. Whatever looks different is marked
- * for redrawing; bubbles already rising just carry on (a lower bubble count
- * only slows the new ones). */
+static void mark_bubble(const Bubble *b)
+{
+    int bx = (int)(b->x >> 8);
+    int by = (int)(b->y >> 8);
+    int r1 = b->r + 1;
+
+    rd_dirty_world(bx - r1, by - r1, 2 * r1 + 1, 2 * r1 + 1);
+}
+
 void tank_apply_settings(void)
 {
-    int sc = settings_count(ROW_STONES);
-    int sd = settings_detail(ROW_STONES);
     int bd = settings_detail(ROW_BUBBLES);
     int cs = settings_count(ROW_CURRENT);
+    int won = settings_count(ROW_WAVES), wd = settings_detail(ROW_WAVES);
 
-    if (sc != stone_count || sd != stone_detail) {
-        for (int i = 0; i < STONES_MAX; i++)
-            mark_stone(i);
-        stone_count = sc;
-        stone_detail = sd;
-        if (next_stone >= stone_count)
-            next_stone = 0;
-    }
     if (bd != bubble_detail) {
         bubble_detail = bd;
         for (int i = 0; i < BUBBLES_MAX; i++)
             if (bubbles[i].live)
                 mark_bubble(&bubbles[i]);
     }
+    if (won != waves_on || wd != waves_detail) {
+        waves_on = won;
+        waves_detail = wd;
+        mark_surface();
+    }
     bubble_target = settings_count(ROW_BUBBLES);
     current_scale = CURRENT_SCALE[clamp(cs, 0, CURRENT_LEVELS - 1)];
-    fish_apply_settings(view_x);
-    plants_apply_settings(view_x);
-    decor_apply_settings(view_x);
-    dwellers_apply_settings(view_x);
-    jellies_apply_settings(view_x);
+
+    rd_set_tile(settings_count(ROW_TILE) ? TILE_LARGE : TILE_SMALL);
+    rd_set_async(settings_count(ROW_CORE2) && plat_core2_start());
+
+    decor_apply_settings();
+    plants_apply_settings();
+    fish_apply_settings();
+    dwellers_apply_settings();
+    jellies_apply_settings();
+    critters_apply_settings();
+    motes_apply_settings();
+    light_apply_settings();
+}
+
+void tank_layout_changed(void)
+{
+    decor_rebuild();
+    plants_rebuild();
+    critters_layout_changed();
+    if (next_vent >= decor_vent_count())
+        next_vent = 0;
+    rd_dirty_all();
 }
 
 int tank_bubble_count(void)
@@ -202,14 +364,45 @@ int tank_bubble_count(void)
 }
 
 /* ===================================================================== */
+/*  Things the user does                                                  */
+/* ===================================================================== */
+void tank_feed(void)
+{
+    int x = view_x + VIEW_W / 2;
+    int y = view_y + 4;
+
+    if (view_y <= SURFACE_Y + 4) {
+        y = surface_at(x) + 2;
+        for (int k = -1; k <= 1; k++)
+            tank_ripple(x + k * FOOD_SPREAD / 2);
+        sound_event(SOUND_FEED, 0);
+    }
+    food_drop(x, y);
+    fish_food_dropped();
+}
+
+void tank_tap(void)
+{
+    int cx = view_x + VIEW_W / 2, cy = view_y + VIEW_H / 2;
+
+    fish_startle(cx, cy, FISH_STARTLE_R);
+    critters_startle(cx, cy, FISH_STARTLE_R);
+    dwellers_startle(cx, cy, FISH_STARTLE_R);
+}
+
+/* ===================================================================== */
 /*  One tick of the world                                                 */
 /* ===================================================================== */
-/* start one bubble at the next air stone in turn */
+/* start one bubble at the next vent in turn */
 static void spawn_bubble(void)
 {
-    int stone = next_stone;
+    int vents = decor_vent_count();
+    int vx, vy;
 
-    next_stone = (next_stone + 1) % stone_count;
+    if (vents <= 0)
+        return;
+    next_vent = (next_vent + 1) % vents;
+    decor_vent(next_vent, &vx, &vy);
 
     for (int i = 0; i < BUBBLES_MAX; i++) {
         Bubble *b = &bubbles[i];
@@ -217,18 +410,19 @@ static void spawn_bubble(void)
             continue;
 
         int r = BUBBLE_R_TABLE[rnd() & (BUBBLE_R_COUNT - 1)];
-        int x = STONE_X[stone] + (int)(rnd() % (2 * BUBBLER_JITTER + 1)) - BUBBLER_JITTER;
-        int y = stone_y(stone) - STONE_RY - 1;
+        int x = vx + (int)(rnd() % (2 * BUBBLER_JITTER + 1)) - BUBBLER_JITTER;
 
-        b->x = (int32_t)x * 256;
-        b->y = (int32_t)y * 256;
+        b->x = (int32_t)wrap_x(x) * 256;
+        b->y = (int32_t)(vy - r - 1) * 256;
         b->r = (uint8_t)r;
         b->vy = (int16_t)(BUBBLE_VY_BASE + BUBBLE_VY_PER_R * r);
         b->ph = (uint8_t)rnd();
         b->live = 1;
         bubble_count++;
         mark_bubble(b);
-        sound_event(SOUND_BLOOP, r);
+        if (iabs(wrap_dx(view_x + VIEW_W / 2, x)) < VIEW_W &&
+            iabs(vy - (view_y + VIEW_H / 2)) < VIEW_H)
+            sound_event(SOUND_BLOOP, r);        /* heard near the view   */
         return;
     }
 }
@@ -240,52 +434,53 @@ static void move_bubble(Bubble *b)
 
     mark_bubble(b);
 
-    b->x += current_at(bx, by) + (sin_q8(b->ph) >> BUBBLE_WOB_SHIFT);
+    b->x = wrap_x256(b->x + current_at(bx, by) + (sin_q8(b->ph) >> BUBBLE_WOB_SHIFT));
     b->ph = (uint8_t)(b->ph + BUBBLE_WOB_PH_STEP);
     b->y -= b->vy;
 
     bx = (int)(b->x >> 8);
     by = (int)(b->y >> 8);
-    if (by < SURFACE_Y + b->r) {
+    if (by < surface_at(bx) + b->r) {
         b->live = 0;                    /* popped at the surface         */
         bubble_count--;
-        sound_event(SOUND_PIP, b->r);
-        return;
-    }
-    if (bx < b->r + 1 || bx >= WORLD_W - b->r - 1) {
-        b->live = 0;                    /* drifted out of the tank       */
-        bubble_count--;
+        tank_ripple(bx);
+        if (view_y < SURF_BAND_BOT && iabs(wrap_dx(view_x + VIEW_W / 2, bx)) < VIEW_W)
+            sound_event(SOUND_PIP, b->r);
         return;
     }
     mark_bubble(b);
 }
 
-void tank_update(int pan_dir)
+void tank_update(int pan_x, int pan_y)
 {
     tick_count++;
 
-    if (pan_dir != 0) {
-        int nx = clamp(view_x + pan_dir * PAN_PX_PER_TICK, 0, WORLD_W - VIEW_W);
-        if (nx != view_x) {
-            view_x = nx;
-            rd_dirty_all();
-        }
+    if (pan_x || pan_y) {
+        follow = -1;
+        place_view(view_x + pan_x * PAN_PX_PER_TICK, view_y + pan_y * PAN_PX_PER_TICK);
+    } else if (follow >= 0) {
+        follow_step();
     }
 
-    sound_set_current(clamp(iabs(current_at(WORLD_W / 2, SWISH_PROBE_Y)) *
+    if (light_update(tick_count))
+        rd_dirty_all();                 /* the light changed everywhere  */
+    update_surface();
+
+    sound_set_current(clamp(iabs(current_at(view_x + VIEW_W / 2, SWISH_PROBE_Y)) *
                             CURRENT_LEVEL_SCALE, 0, 255));
-    fish_update(view_x, tick_count);
-    plants_update(view_x, tick_count);
-    dwellers_update(view_x);
-    jellies_update(view_x);
+    food_update();
+    fish_update(tick_count);
+    plants_update(tick_count);
+    dwellers_update();
+    jellies_update();
+    critters_update(tick_count);
+    motes_update(view_x, view_y);
 
     for (int i = 0; i < BUBBLES_MAX; i++)
         if (bubbles[i].live)
             move_bubble(&bubbles[i]);
 
-    /* A bubble lives about BUBBLE_LIFE_TICKS, so starting count / life of
-     * them each tick keeps about count of them in the water. */
-    if (stone_count > 0) {
+    if (decor_vent_count() > 0) {
         spawn_acc += bubble_target * 256 / BUBBLE_LIFE_TICKS;
         while (spawn_acc >= 256) {
             spawn_acc -= 256;
@@ -309,46 +504,82 @@ static uint16_t sand_colour(int wx, int y)
     return SAND_COLS[(h >> 8) & (SAND_COL_COUNT - 1)];
 }
 
+static uint32_t hash2(int a, int b)
+{
+    uint32_t h = (uint32_t)a * 0x27D4EB2Fu ^ (uint32_t)b * 0x165667B1u;
+
+    h ^= h >> 15;
+    h *= 0x85EBCA77u;
+    h ^= h >> 13;
+    return h;
+}
+
 static void draw_background(Canvas *c)
 {
-    for (int y = c->y; y < c->y + c->h; y++) {
-        uint16_t water = water_row[y];
+    uint16_t sky = light_sky_col();
+    int glints = waves_on > 0 && waves_detail >= 2;
 
+    for (int y = c->y; y < c->y + c->h; y++) {
+        uint16_t *row = c->px + (y - c->y) * c->w;
+
+        if (y < SURF_BAND_TOP) {
+            cv_hline(c, c->x, y, c->w, sky);
+            continue;
+        }
+        if (y <= SURF_BAND_BOT) {           /* the waves: column by column */
+            for (int i = 0; i < c->w; i++) {
+                int wx = c->x + i;
+                int s = surface_at(wx);
+                uint16_t col;
+
+                if (y < s)
+                    col = sky;
+                else if (y == s)
+                    col = (glints && (hash2(wrap_x(wx) >> 2, (int)(wave_t >> 3)) & 15) == 0)
+                          ? SURFACE_GLINT : SURFACE_COL;
+                else if (y <= s + SURFACE_SHADE_ROWS)
+                    col = SURFACE_SHADE;
+                else
+                    col = water_row[y];
+                row[i] = col;
+            }
+            continue;
+        }
+        uint16_t water = water_row[y];
         if (y < SAND_MIN_Y) {
             cv_hline(c, c->x, y, c->w, water);
             continue;
         }
-        uint16_t *row = c->px + (y - c->y) * c->w;
         for (int i = 0; i < c->w; i++) {
-            int wx = view_x + c->x + i;
-            row[i] = (y >= sand_top(wx)) ? sand_colour(wx, y) : water;
+            int wx = wrap_x(c->x + i);
+            row[i] = (y >= SAND_MIN_Y + sand_off[wx]) ? sand_colour(wx, y) : water;
         }
     }
 }
 
-/* detail 1 is a plain oval, detail 2 adds a highlight and a shaded underside */
-static void draw_stones(Canvas *c)
+/* the sun by day, the moon and stars by night, in the strip of sky */
+static void draw_sky(Canvas *c, int shift)
 {
-    for (int i = 0; i < stone_count; i++) {
-        int cx = STONE_X[i] - view_x;
-        int cy = stone_y(i);
+    if (c->y >= SURF_BAND_TOP)
+        return;
+    if (light_level() < NIGHT_LIGHT) {
+        for (int k = 0; k < 40; k++) {
+            uint32_t h = hash2(k, 77);
+            int sx = (int)(h % WORLD_W) + shift;
+            int sy = 2 + (int)((h >> 16) % (SURFACE_Y - 8));
 
-        if (!cv_overlaps(c, cx - STONE_RX, cy - STONE_RY, cx + STONE_RX,
-                         cy + STONE_RY))
-            continue;
-        cv_ellipse(c, cx, cy, STONE_RX, STONE_RY, COL_STONE);
-        if (stone_detail >= 2) {
-            cv_hline(c, cx - STONE_RX / 2, cy - STONE_RY + 1, STONE_RX,
-                     COL_STONE_HI);
-            cv_hline(c, cx - STONE_RX / 2, cy + STONE_RY - 1, STONE_RX,
-                     COL_STONE_LO);
+            cv_pixel(c, sx, sy, COL_STAR);
         }
+        cv_ellipse(c, 1500 + shift, 9, 5, 5, COL_MOON);
+        cv_ellipse(c, 1502 + shift, 8, 4, 4, light_sky_col());
+    } else {
+        cv_ellipse(c, 420 + shift, 10, 6, 6, COL_YELLOW);
     }
 }
 
-static void draw_bubble(Canvas *c, const Bubble *b)
+static void draw_bubble(Canvas *c, const Bubble *b, int shift)
 {
-    int cx = (int)(b->x >> 8) - view_x;
+    int cx = (int)(b->x >> 8) + shift;
     int cy = (int)(b->y >> 8);
     int r = b->r;
 
@@ -373,17 +604,40 @@ static void draw_bubble(Canvas *c, const Bubble *b)
         cv_pixel(c, cx - r / 2, cy - r / 2, COL_BUBBLE_GLINT);
 }
 
-void tank_compose(Canvas *c)
+static void draw_bubbles(Canvas *c, int shift)
 {
-    draw_background(c);
-    plants_compose(c, view_x, LAYER_BACK);
-    decor_compose(c, view_x);
-    draw_stones(c);
-    dwellers_compose(c, view_x);
-    jellies_compose(c, view_x);
-    fish_compose(c, view_x);
     for (int i = 0; i < BUBBLES_MAX; i++)
         if (bubbles[i].live)
-            draw_bubble(c, &bubbles[i]);
-    plants_compose(c, view_x, LAYER_FRONT);
+            draw_bubble(c, &bubbles[i], shift);
+}
+
+void tank_compose(Canvas *c)
+{
+    int shifts[3], n = 0;
+
+    shifts[n++] = 0;
+    if (c->x < OBJ_REACH)
+        shifts[n++] = -WORLD_W;
+    if (c->x + c->w > WORLD_W - OBJ_REACH)
+        shifts[n++] = WORLD_W;
+
+    draw_background(c);
+    for (int k = 0; k < n; k++) draw_sky(c, shifts[k]);
+    for (int k = 0; k < n; k++) plants_compose(c, shifts[k], LAYER_BACK);
+    for (int k = 0; k < n; k++) decor_compose(c, shifts[k]);
+    for (int k = 0; k < n; k++) food_compose(c, shifts[k], 1);
+    for (int k = 0; k < n; k++) dwellers_compose(c, shifts[k]);
+    for (int k = 0; k < n; k++) critters_compose(c, shifts[k], LAYER_BACK);
+    for (int k = 0; k < n; k++) jellies_compose(c, shifts[k], 0);
+    for (int k = 0; k < n; k++) fish_compose(c, shifts[k]);
+    for (int k = 0; k < n; k++) critters_compose(c, shifts[k], LAYER_FRONT);
+    for (int k = 0; k < n; k++) food_compose(c, shifts[k], 0);
+    for (int k = 0; k < n; k++) draw_bubbles(c, shifts[k]);
+    for (int k = 0; k < n; k++) plants_compose(c, shifts[k], LAYER_FRONT);
+    for (int k = 0; k < n; k++) motes_compose(c, shifts[k], 0);
+
+    light_tint(c);                      /* depth and the time of day      */
+
+    for (int k = 0; k < n; k++) jellies_compose(c, shifts[k], 1);
+    for (int k = 0; k < n; k++) motes_compose(c, shifts[k], 1);
 }

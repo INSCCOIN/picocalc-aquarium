@@ -13,7 +13,7 @@
 #include "panel.h"
 
 static int is_open;
-static int page;                        /* PAGE_DISPLAY or PAGE_SOUND       */
+static int page;                        /* PAGE_...                         */
 static int sel;                         /* chosen row, counted in the page  */
 static int top;                         /* first row shown, counted likewise */
 static int sel_field = FIELD_COUNT;
@@ -173,7 +173,7 @@ void panel_compose(Canvas *c)
 {
     const PanelPage *pg = &PANEL_PAGE_TAB[page];
     int h = page_height(page);
-    char text[8];
+    char text[12];
 
     if (!is_open)
         return;
@@ -193,9 +193,9 @@ void panel_compose(Canvas *c)
         cv_text(c, SPANEL_LABEL_X, y, r->label, k == sel ? COL_CYAN : COL_WHITE);
 
         if (r->count_max) {
-            if (r->on_off == 2)
-                snprintf(text, sizeof text, "%s", ART_NAMES[settings_count(i) & 1]);
-            else if (r->on_off)
+            if (r->show == SHOW_NAMES && r->names)
+                snprintf(text, sizeof text, "%s", r->names[settings_count(i)]);
+            else if (r->show == SHOW_ONOFF)
                 snprintf(text, sizeof text, "%s", settings_count(i) ? " ON" : "OFF");
             else
                 snprintf(text, sizeof text, "%3d", settings_count(i));
